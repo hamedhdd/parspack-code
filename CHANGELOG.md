@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to **ParsPack Code** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-21
+
+### Added
+- Initial production release of **ParsPack Code** for VS Code targeting [ParsPack AI Studio](https://docs.parspack.com/ai-studio/).
+- Dual protocol LLM adapters implementing `ILLMProvider`:
+  - `OpenAICompatibleProvider` (`https://ai.parspack.com/v1/models`, `/v1/chat/completions` with SSE streaming and usage tracking).
+  - `AnthropicCompatibleProvider` (`https://ai.parspack.com/anthropic/v1/messages` with SSE streaming).
+- Complete ParsPack AI Studio API error catalog mapping HTTP `400`/`402`/`403`/`404`/`409`/`422`/`424`/`429` error codes to actionable recovery guidance.
+- Resilient WHATWG-compliant incremental SSE stream parser handling split chunks, CRLF/LF endings, comments, and multi-line data.
+- Secure API key storage via VS Code `SecretStorage` with `PARSPACK_API_KEY` / `ABRHA_API_KEY` environment fallback.
+- Sidebar Webview chat panel with light/dark theme adaptation, model switcher, streaming markdown renderer, per-message `Copy`/`Apply` actions keyed safely by message ID, context attachment chips, conversation history, settings panel, connection diagnostics, and live session token telemetry.
+- Editor commands and context submenu (`Explain`, `Refactor`, `Fix Bugs / Diagnostics`, `Generate Unit Tests`, `Add Docstrings`, `Ask About Active File`, `Review Git Diff`, `Export Chat to Markdown`).
+- `Inline Edit (Diff Preview)` command opening native VS Code diff view before applying changes.
+- Diagnostics lightbulb `CodeActionProvider` (`Fix with ParsPack Code`, `Explain diagnostic with ParsPack Code`).
+- Opt-in debounced `InlineCompletionItemProvider` (`parspackCode.inlineCompletions.enabled`, disabled by default).
+- Status bar item showing active model, streaming status, and session token count.
+- Template generators for Claude Code (`~/.claude/settings.json`) and Codex (`~/.codex/config.toml`) matching ParsPack AI Studio docs (placeholders only, zero secrets).
+- Automated Node test suite (`test/run-tests.mjs`) covering URL guardrails, SSE framing, error catalog mapping, and live streaming against a mock HTTP server.
+- UI preview screenshots under `docs/screenshots/` for dark chat, light chat, and settings/diagnostics views.
+
+### Security
+- Enforced strict Webview Content-Security-Policy with per-render cryptographic nonces.
+- Escaped all rendered Markdown and code output prior to DOM insertion.
+- Enforced HTTPS Base URL validation (loopback HTTP allowed for local tests only) and rejected embedded URL credentials.
+- Used `execFile` without shell interpolation for Git diff capture.
+- Enforced workspace-folder containment when attaching workspace files as context.

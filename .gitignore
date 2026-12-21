@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+out-test/
+*.vsix
+*.sha256
+.vscode-test/
+.env
+*.log

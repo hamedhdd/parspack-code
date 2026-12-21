@@ -1,0 +1,15 @@
+.git/**
+.gitignore
+node_modules/**
+src/**
+test/**
+out/**
+out-test/**
+docs/**
+scripts/**
+tsconfig.json
+esbuild.config.mjs
+PROJECT_MAP.md
+*.map
+*.vsix
+*.sha256

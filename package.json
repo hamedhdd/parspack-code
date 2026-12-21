@@ -1,0 +1,352 @@
+{
+  "name": "parspack-code",
+  "displayName": "ParsPack Code",
+  "description": "AI coding assistant for VS Code powered by ParsPack AI Studio (OpenAI & Anthropic compatible APIs, streaming chat, diff-preview edits, diagnostics fixes, and dynamic model switching).",
+  "version": "1.0.0",
+  "publisher": "hamedhdd",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hamedhdd/parspack-code"
+  },
+  "homepage": "https://docs.parspack.com/ai-studio/",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "parspack",
+    "ai studio",
+    "coding assistant",
+    "deepseek",
+    "qwen",
+    "openai",
+    "anthropic",
+    "chat",
+    "diff"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "parspackCode",
+          "title": "ParsPack Code",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "parspackCode": [
+        {
+          "type": "webview",
+          "id": "parspackCode.chatView",
+          "name": "Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "parspackCode.openChat",
+        "title": "Open Chat",
+        "category": "ParsPack Code",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "parspackCode.newChat",
+        "title": "New Chat",
+        "category": "ParsPack Code",
+        "icon": "$(add)"
+      },
+      {
+        "command": "parspackCode.setApiKey",
+        "title": "Set API Key",
+        "category": "ParsPack Code",
+        "icon": "$(key)"
+      },
+      {
+        "command": "parspackCode.clearApiKey",
+        "title": "Clear API Key",
+        "category": "ParsPack Code",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "parspackCode.testConnection",
+        "title": "Test Connection",
+        "category": "ParsPack Code",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "parspackCode.selectModel",
+        "title": "Select Model",
+        "category": "ParsPack Code",
+        "icon": "$(symbol-event)"
+      },
+      {
+        "command": "parspackCode.refreshModels",
+        "title": "Refresh Models",
+        "category": "ParsPack Code",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "parspackCode.explainSelection",
+        "title": "Explain Selection",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.refactorSelection",
+        "title": "Refactor Selection",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.fixSelection",
+        "title": "Fix Bugs / Diagnostics",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.generateTests",
+        "title": "Generate Unit Tests",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.addDocstrings",
+        "title": "Add Docstrings / Comments",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.inlineEdit",
+        "title": "Inline Edit (Diff Preview)",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.askAboutFile",
+        "title": "Ask About Active File",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.reviewGitDiff",
+        "title": "Review Git Diff",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.exportChat",
+        "title": "Export Chat to Markdown",
+        "category": "ParsPack Code",
+        "icon": "$(markdown)"
+      },
+      {
+        "command": "parspackCode.generateClaudeConfig",
+        "title": "Generate Claude Code Config",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.generateCodexConfig",
+        "title": "Generate Codex Config",
+        "category": "ParsPack Code"
+      },
+      {
+        "command": "parspackCode.openDocs",
+        "title": "Open ParsPack AI Studio Docs",
+        "category": "ParsPack Code"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "parspackCode.openChat",
+        "key": "ctrl+alt+p",
+        "mac": "cmd+alt+p"
+      },
+      {
+        "command": "parspackCode.inlineEdit",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "editorTextFocus && editorHasSelection"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "parspackCode.editorSubmenu",
+        "label": "ParsPack Code"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "parspackCode.newChat",
+          "when": "view == parspackCode.chatView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "parspackCode.refreshModels",
+          "when": "view == parspackCode.chatView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "parspackCode.exportChat",
+          "when": "view == parspackCode.chatView",
+          "group": "navigation@3"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "parspackCode.editorSubmenu",
+          "group": "z_commands@1"
+        }
+      ],
+      "parspackCode.editorSubmenu": [
+        {
+          "command": "parspackCode.inlineEdit",
+          "when": "editorHasSelection",
+          "group": "1_edit@1"
+        },
+        {
+          "command": "parspackCode.explainSelection",
+          "when": "editorHasSelection",
+          "group": "2_ask@1"
+        },
+        {
+          "command": "parspackCode.refactorSelection",
+          "when": "editorHasSelection",
+          "group": "2_ask@2"
+        },
+        {
+          "command": "parspackCode.fixSelection",
+          "when": "editorHasSelection",
+          "group": "2_ask@3"
+        },
+        {
+          "command": "parspackCode.generateTests",
+          "when": "editorHasSelection",
+          "group": "2_ask@4"
+        },
+        {
+          "command": "parspackCode.addDocstrings",
+          "when": "editorHasSelection",
+          "group": "2_ask@5"
+        },
+        {
+          "command": "parspackCode.askAboutFile",
+          "group": "3_file@1"
+        },
+        {
+          "command": "parspackCode.reviewGitDiff",
+          "group": "3_file@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "ParsPack Code",
+      "properties": {
+        "parspackCode.baseUrl": {
+          "type": "string",
+          "default": "https://ai.parspack.com/v1",
+          "description": "Base URL for ParsPack AI Studio OpenAI-compatible API (e.g. https://ai.parspack.com/v1)."
+        },
+        "parspackCode.anthropicBaseUrl": {
+          "type": "string",
+          "default": "https://ai.parspack.com/anthropic",
+          "description": "Base URL for ParsPack AI Studio Anthropic-compatible API (used when protocol is set to anthropic)."
+        },
+        "parspackCode.protocol": {
+          "type": "string",
+          "enum": [
+            "openai",
+            "anthropic"
+          ],
+          "enumDescriptions": [
+            "OpenAI Chat Completions compatible API (/v1/chat/completions)",
+            "Anthropic Messages compatible API (/anthropic/v1/messages)"
+          ],
+          "default": "openai",
+          "description": "API protocol used for chat completions."
+        },
+        "parspackCode.model": {
+          "type": "string",
+          "default": "deepseek/deepseek-v4-flash",
+          "description": "Default model ID from ParsPack AI Studio."
+        },
+        "parspackCode.temperature": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Sampling temperature (0 = deterministic, 2 = creative)."
+        },
+        "parspackCode.maxTokens": {
+          "type": "number",
+          "default": 4096,
+          "minimum": 64,
+          "maximum": 65536,
+          "description": "Maximum tokens to generate per response."
+        },
+        "parspackCode.systemPrompt": {
+          "type": "string",
+          "default": "You are ParsPack Code, a concise and precise software engineering assistant running inside VS Code. Prefer minimal, correct, idiomatic code changes. Format code blocks with accurate language identifiers and keep explanations direct.",
+          "description": "System prompt sent with chat requests."
+        },
+        "parspackCode.requestTimeoutMs": {
+          "type": "number",
+          "default": 60000,
+          "minimum": 5000,
+          "maximum": 300000,
+          "description": "Request timeout in milliseconds for API calls."
+        },
+        "parspackCode.inlineCompletions.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable opt-in ghost-text inline code completions (sends surrounding code context to ParsPack AI Studio)."
+        },
+        "parspackCode.inlineCompletions.debounceMs": {
+          "type": "number",
+          "default": 650,
+          "minimum": 200,
+          "maximum": 3000,
+          "description": "Debounce delay in milliseconds before triggering an inline completion request."
+        },
+        "parspackCode.inlineCompletions.maxTokens": {
+          "type": "number",
+          "default": 128,
+          "minimum": 16,
+          "maximum": 512,
+          "description": "Maximum tokens requested for each inline completion."
+        },
+        "parspackCode.maxHistoryConversations": {
+          "type": "number",
+          "default": 30,
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Maximum number of chat conversations retained in local history."
+        },
+        "parspackCode.maxContextFileBytes": {
+          "type": "number",
+          "default": 120000,
+          "minimum": 4000,
+          "maximum": 1000000,
+          "description": "Maximum file size in bytes included when attaching a file as context."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.config.mjs",
+    "watch": "node esbuild.config.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/run-tests.mjs",
+    "package": "npm run typecheck && npm run build && npx --yes @vscode/vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.93.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}
