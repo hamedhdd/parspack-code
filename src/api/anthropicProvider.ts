@@ -69,13 +69,23 @@ function safeParseJsonObject(raw: string): Record<string, unknown> {
   return {};
 }
 
-function serializeAnthropicMessages(messages: ApiMessageParam[]): Array<Record<string, unknown>> {
+function serializeAnthropicMessages(
+  messages: ApiMessageParam[],
+  includeToolBlocks: boolean
+): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
   for (const m of messages) {
     if (m.role === 'system') {
       continue;
     }
     if (m.role === 'tool' && m.toolCallId) {
+      if (!includeToolBlocks) {
+        out.push({
+          role: 'user',
+          content: `[Tool result for ${m.toolCallId}]:\n${m.content}`,
+        });
+        continue;
+      }
       const block = {
         type: 'tool_result',
         tool_use_id: m.toolCallId,
@@ -90,6 +100,14 @@ function serializeAnthropicMessages(messages: ApiMessageParam[]): Array<Record<s
       continue;
     }
     if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+      if (!includeToolBlocks) {
+        const callsSummary = m.toolCalls
+          .map((tc) => `[Called ${tc.name}(${tc.argumentsJson || '{}'})]`)
+          .join('\n');
+        const combined = [m.content, callsSummary].filter(Boolean).join('\n');
+        out.push({ role: 'assistant', content: combined || '[Tool call]' });
+        continue;
+      }
       const blocks: Array<Record<string, unknown>> = [];
       if (m.content) {
         blocks.push({ type: 'text', text: m.content });
@@ -149,7 +167,8 @@ export class AnthropicCompatibleProvider implements ILLMProvider {
     const startedAt = Date.now();
     const { signal, cleanup } = createCombinedSignal(timeoutMs, request.signal);
 
-    const messages = serializeAnthropicMessages(request.messages);
+    const hasTools = Boolean(request.tools && request.tools.length > 0);
+    const messages = serializeAnthropicMessages(request.messages, hasTools);
 
     const body: Record<string, unknown> = {
       model: request.model,
@@ -161,12 +180,17 @@ export class AnthropicCompatibleProvider implements ILLMProvider {
     if (request.systemPrompt) {
       body.system = request.systemPrompt;
     }
-    if (request.tools && request.tools.length > 0) {
+    if (hasTools && request.tools) {
       body.tools = request.tools.map((t) => ({
         name: t.name,
         description: t.description,
         input_schema: t.parameters,
       }));
+      if (request.toolChoice === 'none') {
+        body.tool_choice = { type: 'none' };
+      } else {
+        body.tool_choice = { type: 'auto' };
+      }
     }
 
     try {
@@ -301,7 +325,8 @@ export class AnthropicCompatibleProvider implements ILLMProvider {
     const startedAt = Date.now();
     const { signal, cleanup } = createCombinedSignal(timeoutMs, request.signal);
 
-    const messages = serializeAnthropicMessages(request.messages);
+    const hasTools = Boolean(request.tools && request.tools.length > 0);
+    const messages = serializeAnthropicMessages(request.messages, hasTools);
 
     const body: Record<string, unknown> = {
       model: request.model,
@@ -313,12 +338,17 @@ export class AnthropicCompatibleProvider implements ILLMProvider {
     if (request.systemPrompt) {
       body.system = request.systemPrompt;
     }
-    if (request.tools && request.tools.length > 0) {
+    if (hasTools && request.tools) {
       body.tools = request.tools.map((t) => ({
         name: t.name,
         description: t.description,
         input_schema: t.parameters,
       }));
+      if (request.toolChoice === 'none') {
+        body.tool_choice = { type: 'none' };
+      } else {
+        body.tool_choice = { type: 'auto' };
+      }
     }
 
     try {

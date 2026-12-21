@@ -217,7 +217,7 @@ export class OpenAICompatibleProvider implements ILLMProvider {
           parameters: t.parameters,
         },
       }));
-      body.tool_choice = 'auto';
+      body.tool_choice = request.toolChoice ?? 'auto';
     }
 
     try {
@@ -361,7 +361,7 @@ export class OpenAICompatibleProvider implements ILLMProvider {
           parameters: t.parameters,
         },
       }));
-      body.tool_choice = 'auto';
+      body.tool_choice = request.toolChoice ?? 'auto';
     }
 
     try {

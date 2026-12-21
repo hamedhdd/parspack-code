@@ -553,6 +553,7 @@
             '<div class="field">' +
               '<label class="field-label" for="cfg-shell-rounds">Max shell rounds per turn</label>' +
               '<input id="cfg-shell-rounds" class="field-input" type="number" step="1" min="1" max="20" value="' + escapeHtml(String(s.shellMaxRounds || 10)) + '" />' +
+              '<div class="field-hint">Auto-approve runs commands without asking, including commands prompted by untrusted text inside attached files or command output.</div>' +
             '</div>' +
             '<label class="field-check">' +
               '<input id="cfg-inline" type="checkbox"' + (s.inlineCompletionsEnabled ? ' checked' : '') + ' />' +

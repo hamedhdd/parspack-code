@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import * as vscode from 'vscode';
 import {
+  IContextFormatter,
   IHistoryStore,
+  ILogger,
   IProviderFactory,
   ISecretKeyStore,
   ISettingsService,
   IShellExecutor,
+  IUsageRecorder,
 } from '../core/interfaces.js';
 import {
   ApiMessageParam,
@@ -16,9 +18,7 @@ import {
   TokenUsage,
 } from '../core/types.js';
 import { formatErrorAsParsPackError } from '../api/errorCatalog.js';
-import { ContextService } from './contextService.js';
 import { SHELL_TOOL_DEFINITION, SHELL_TOOL_NAME } from './shellExecutor.js';
-import { UsageTracker } from './usageTracker.js';
 
 export interface ChatStreamCallbacks {
   onConversationUpdate: (conversation: Conversation) => void;
@@ -34,6 +34,7 @@ interface PendingApproval {
 export class ChatController {
   private activeConversation: Conversation;
   private activeAbort?: AbortController;
+  private activeTurnPromise?: Promise<void>;
   private readonly pendingApprovals = new Map<string, PendingApproval>();
 
   constructor(
@@ -41,10 +42,10 @@ export class ChatController {
     private readonly secretStore: ISecretKeyStore,
     private readonly providerFactory: IProviderFactory,
     private readonly historyStore: IHistoryStore,
-    private readonly contextService: ContextService,
+    private readonly contextFormatter: IContextFormatter,
     private readonly shellExecutor: IShellExecutor,
-    private readonly usageTracker: UsageTracker,
-    private readonly output: vscode.OutputChannel
+    private readonly usageRecorder: IUsageRecorder,
+    private readonly output: ILogger
   ) {
     const existing = this.historyStore.listConversations();
     this.activeConversation = existing[0] ?? this.createEmptyConversation();
@@ -55,7 +56,7 @@ export class ChatController {
   }
 
   public isStreaming(): boolean {
-    return Boolean(this.activeAbort);
+    return Boolean(this.activeAbort && !this.activeAbort.signal.aborted);
   }
 
   public newConversation(): Conversation {
@@ -85,7 +86,6 @@ export class ChatController {
   public stopGeneration(): void {
     if (this.activeAbort) {
       this.activeAbort.abort();
-      this.activeAbort = undefined;
     }
     for (const [id, pending] of this.pendingApprovals.entries()) {
       this.pendingApprovals.delete(id);
@@ -98,7 +98,6 @@ export class ChatController {
       return;
     }
     const msgs = this.activeConversation.messages;
-    // Remove trailing failed/empty assistant or orphaned tool messages back to the last user prompt.
     let lastUserIdx = -1;
     for (let i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].role === 'user') {
@@ -124,15 +123,39 @@ export class ChatController {
       return;
     }
 
+    // Abort any prior turn and wait for its cleanup/save to finish before starting a new turn.
     this.stopGeneration();
-
-    // Direct user shell command shortcut: `/sh <command>`
-    if (/^\/sh\s+/i.test(trimmed)) {
-      const command = trimmed.replace(/^\/sh\s+/i, '').trim();
-      await this.runDirectShellCommand(command, callbacks);
-      return;
+    if (this.activeTurnPromise) {
+      try {
+        await this.activeTurnPromise;
+      } catch {
+        // Prior turn errors are already handled internally.
+      }
     }
 
+    // Capture the target conversation once so switching chats mid-turn cannot corrupt another chat.
+    const conv = this.activeConversation;
+
+    const turnPromise = /^\/sh\s+/i.test(trimmed)
+      ? this.runDirectShellCommand(conv, trimmed.replace(/^\/sh\s+/i, '').trim(), callbacks)
+      : this.runChatTurn(conv, trimmed, attachments, callbacks);
+
+    this.activeTurnPromise = turnPromise;
+    try {
+      await turnPromise;
+    } finally {
+      if (this.activeTurnPromise === turnPromise) {
+        this.activeTurnPromise = undefined;
+      }
+    }
+  }
+
+  private async runChatTurn(
+    conv: Conversation,
+    trimmed: string,
+    attachments: ContextAttachment[],
+    callbacks: ChatStreamCallbacks
+  ): Promise<void> {
     const settings = this.settingsService.getSettings();
     const apiKey = await this.secretStore.getApiKey();
 
@@ -144,11 +167,13 @@ export class ChatController {
       attachments: attachments.length > 0 ? attachments : undefined,
     };
 
-    if (this.activeConversation.messages.length === 0) {
-      this.activeConversation.title = trimmed.slice(0, 64);
+    if (conv.messages.length === 0) {
+      conv.title = trimmed.slice(0, 64);
     }
-    this.activeConversation.messages.push(userMsg);
-    this.activeConversation.updatedAt = Date.now();
+    conv.messages.push(userMsg);
+    conv.updatedAt = Date.now();
+
+    const isStillActive = () => this.activeConversation.id === conv.id;
 
     if (!apiKey) {
       const assistantMsg: ChatMessage = {
@@ -164,16 +189,20 @@ export class ChatController {
           recovery: 'Open Settings or run "ParsPack Code: Set API Key".',
         },
       };
-      this.activeConversation.messages.push(assistantMsg);
-      this.activeConversation.updatedAt = Date.now();
-      await this.historyStore.saveConversation(this.activeConversation);
-      callbacks.onStreamEnd(this.activeConversation, assistantMsg.id, false);
+      conv.messages.push(assistantMsg);
+      conv.updatedAt = Date.now();
+      await this.historyStore.saveConversation(conv);
+      if (isStillActive()) {
+        callbacks.onStreamEnd(conv, assistantMsg.id, false);
+      }
       return;
     }
 
     const abortController = new AbortController();
     this.activeAbort = abortController;
-    callbacks.onStatusChange(true);
+    if (isStillActive()) {
+      callbacks.onStatusChange(true);
+    }
 
     let lastAssistantId = '';
     let toolsEnabledForTurn = settings.shellApprovalMode !== 'disabled';
@@ -201,7 +230,7 @@ export class ChatController {
           break;
         }
 
-        const allowToolsThisRound = toolsEnabledForTurn && !isFinalWrapUp;
+        const allowToolExecutionThisRound = toolsEnabledForTurn && !isFinalWrapUp;
         pendingFinalSummary = false;
 
         const assistantMsg: ChatMessage = {
@@ -212,13 +241,19 @@ export class ChatController {
           model: settings.model,
         };
         lastAssistantId = assistantMsg.id;
-        this.activeConversation.messages.push(assistantMsg);
-        callbacks.onConversationUpdate(this.activeConversation);
+        conv.messages.push(assistantMsg);
+        if (isStillActive()) {
+          callbacks.onConversationUpdate(conv);
+        }
 
-        const apiMessages = this.buildApiMessages(assistantMsg.id);
         let lastUsage: TokenUsage | undefined;
 
-        const runAttempt = async (includeTools: boolean) => {
+        const runAttempt = async (mode: 'auto' | 'none' | 'omit') => {
+          const flattenTools = mode === 'omit';
+          const apiMessages = this.buildApiMessages(conv, assistantMsg.id, { flattenTools });
+          const tools = mode === 'omit' ? undefined : [SHELL_TOOL_DEFINITION];
+          const toolChoice = mode === 'omit' ? undefined : mode;
+
           return provider.streamChat(
             apiKey,
             baseUrl,
@@ -227,20 +262,19 @@ export class ChatController {
               messages: apiMessages,
               temperature: settings.temperature,
               maxTokens: settings.maxTokens,
-              systemPrompt: includeTools ? systemPrompt : settings.systemPrompt,
+              systemPrompt: mode === 'auto' ? systemPrompt : settings.systemPrompt,
               stream: true,
               signal: abortController.signal,
-              tools: includeTools ? [SHELL_TOOL_DEFINITION] : undefined,
+              tools,
+              toolChoice,
             },
             settings.requestTimeoutMs,
             (chunk) => {
               if (chunk.textDelta) {
                 assistantMsg.content += chunk.textDelta;
-                callbacks.onStreamDelta(
-                  this.activeConversation.id,
-                  assistantMsg.id,
-                  chunk.textDelta
-                );
+                if (isStillActive()) {
+                  callbacks.onStreamDelta(conv.id, assistantMsg.id, chunk.textDelta);
+                }
               }
               if (chunk.usage) {
                 lastUsage = chunk.usage;
@@ -249,22 +283,28 @@ export class ChatController {
           );
         };
 
+        const requestedMode: 'auto' | 'none' | 'omit' = !toolsEnabledForTurn
+          ? 'omit'
+          : isFinalWrapUp
+          ? 'none'
+          : 'auto';
+
         let result;
         try {
-          result = await runAttempt(allowToolsThisRound);
+          result = await runAttempt(requestedMode);
         } catch (err) {
           const parsed = formatErrorAsParsPackError(err);
           const toolUnsupported =
-            allowToolsThisRound &&
+            requestedMode !== 'omit' &&
             (parsed.httpStatus === 400 || parsed.httpStatus === 422) &&
             /tool|function/i.test(`${parsed.code} ${parsed.message}`);
           if (toolUnsupported) {
             this.output.appendLine(
-              `[shell] Model ${settings.model} rejected tool calling (${parsed.message}); retrying without tools.`
+              `[shell] Model ${settings.model} rejected tool calling (${parsed.message}); retrying with flattened history.`
             );
             toolsEnabledForTurn = false;
             assistantMsg.content = '';
-            result = await runAttempt(false);
+            result = await runAttempt('omit');
           } else {
             throw err;
           }
@@ -273,9 +313,9 @@ export class ChatController {
         assistantMsg.latencyMs = result.latencyMs;
         assistantMsg.usage = result.usage ?? lastUsage;
         assistantMsg.model = result.model;
-        this.usageTracker.record(assistantMsg.usage, result.latencyMs);
+        this.usageRecorder.record(assistantMsg.usage, result.latencyMs);
 
-        const allToolCalls = allowToolsThisRound ? (result.toolCalls ?? []) : [];
+        const allToolCalls = allowToolExecutionThisRound ? (result.toolCalls ?? []) : [];
 
         if (allToolCalls.length === 0) {
           // Recover if model returned empty text right after a shell run/error.
@@ -284,7 +324,9 @@ export class ChatController {
               `[shell] Empty response after shell command (exit ${lastShellRun.exitCode}); running continuation fallback.`
             );
             const fallbackMessages: ApiMessageParam[] = [
-              ...apiMessages,
+              ...this.buildApiMessages(conv, assistantMsg.id, {
+                flattenTools: !toolsEnabledForTurn,
+              }),
               {
                 role: 'user',
                 content:
@@ -303,13 +345,15 @@ export class ChatController {
                   systemPrompt: settings.systemPrompt,
                   stream: false,
                   signal: abortController.signal,
+                  tools: toolsEnabledForTurn ? [SHELL_TOOL_DEFINITION] : undefined,
+                  toolChoice: toolsEnabledForTurn ? 'none' : undefined,
                 },
                 settings.requestTimeoutMs
               );
               if (fallbackRes.content.trim()) {
                 assistantMsg.content = fallbackRes.content.trim();
                 assistantMsg.latencyMs = (assistantMsg.latencyMs ?? 0) + fallbackRes.latencyMs;
-                this.usageTracker.record(fallbackRes.usage, fallbackRes.latencyMs);
+                this.usageRecorder.record(fallbackRes.usage, fallbackRes.latencyMs);
               }
             } catch (fallbackErr) {
               const parsedFallback = formatErrorAsParsPackError(fallbackErr);
@@ -325,7 +369,9 @@ export class ChatController {
 
         assistantMsg.toolCalls = allToolCalls;
         assistantMsg.shellRuns = [];
-        callbacks.onConversationUpdate(this.activeConversation);
+        if (isStillActive()) {
+          callbacks.onConversationUpdate(conv);
+        }
 
         for (const tc of allToolCalls) {
           if (abortController.signal.aborted) {
@@ -336,7 +382,7 @@ export class ChatController {
             const unknownPayload = JSON.stringify({
               error: `Unknown tool "${tc.name}". Only "${SHELL_TOOL_NAME}" is available.`,
             });
-            this.activeConversation.messages.push({
+            conv.messages.push({
               id: randomUUID(),
               role: 'tool',
               toolCallId: tc.id,
@@ -355,7 +401,9 @@ export class ChatController {
           };
           assistantMsg.shellRuns.push(runRecord);
           lastShellRun = runRecord;
-          callbacks.onConversationUpdate(this.activeConversation);
+          if (isStillActive()) {
+            callbacks.onConversationUpdate(conv);
+          }
 
           let toolResultPayload: string;
           if (!command) {
@@ -380,7 +428,9 @@ export class ChatController {
               });
             } else {
               runRecord.status = 'running';
-              callbacks.onConversationUpdate(this.activeConversation);
+              if (isStillActive()) {
+                callbacks.onConversationUpdate(conv);
+              }
 
               const execRes = await this.shellExecutor.execute(command, {
                 timeoutMs: settings.shellTimeoutMs,
@@ -410,7 +460,9 @@ export class ChatController {
             }
           }
 
-          callbacks.onConversationUpdate(this.activeConversation);
+          if (isStillActive()) {
+            callbacks.onConversationUpdate(conv);
+          }
 
           const toolMsg: ChatMessage = {
             id: randomUUID(),
@@ -419,7 +471,7 @@ export class ChatController {
             content: toolResultPayload,
             createdAt: Date.now(),
           };
-          this.activeConversation.messages.push(toolMsg);
+          conv.messages.push(toolMsg);
         }
 
         pendingFinalSummary = true;
@@ -427,7 +479,7 @@ export class ChatController {
     } catch (err) {
       const parsed = formatErrorAsParsPackError(err);
       this.output.appendLine(`[chat] ${parsed.code} (HTTP ${parsed.httpStatus}): ${parsed.message}`);
-      const target = this.activeConversation.messages.find((m) => m.id === lastAssistantId);
+      const target = conv.messages.find((m) => m.id === lastAssistantId);
       if (target) {
         if (parsed.code === 'request_aborted') {
           if (!target.content && (!target.shellRuns || target.shellRuns.length === 0)) {
@@ -443,11 +495,12 @@ export class ChatController {
         }
       }
     } finally {
-      if (this.activeAbort === abortController) {
+      const ownsAbort = this.activeAbort === abortController;
+      if (ownsAbort) {
         this.activeAbort = undefined;
       }
-      // Remove any trailing completely empty assistant placeholder left behind.
-      const last = this.activeConversation.messages[this.activeConversation.messages.length - 1];
+      // Remove any trailing completely empty assistant placeholder left behind on THIS conversation.
+      const last = conv.messages[conv.messages.length - 1];
       if (
         last &&
         last.role === 'assistant' &&
@@ -455,21 +508,27 @@ export class ChatController {
         !last.error &&
         (!last.shellRuns || last.shellRuns.length === 0)
       ) {
-        this.activeConversation.messages.pop();
+        conv.messages.pop();
       }
-      this.activeConversation.updatedAt = Date.now();
-      await this.historyStore.saveConversation(this.activeConversation);
-      callbacks.onStatusChange(false);
-      callbacks.onStreamEnd(this.activeConversation, lastAssistantId, false);
+      conv.updatedAt = Date.now();
+      await this.historyStore.saveConversation(conv);
+      if (ownsAbort) {
+        callbacks.onStatusChange(false);
+      }
+      if (isStillActive()) {
+        callbacks.onStreamEnd(conv, lastAssistantId, false);
+      }
     }
   }
 
   private async runDirectShellCommand(
+    conv: Conversation,
     command: string,
     callbacks: ChatStreamCallbacks
   ): Promise<void> {
     const settings = this.settingsService.getSettings();
     const cwd = this.shellExecutor.getWorkingDirectory();
+    const isStillActive = () => this.activeConversation.id === conv.id;
 
     const userMsg: ChatMessage = {
       id: randomUUID(),
@@ -477,10 +536,10 @@ export class ChatController {
       content: `/sh ${command}`,
       createdAt: Date.now(),
     };
-    if (this.activeConversation.messages.length === 0) {
-      this.activeConversation.title = `sh: ${command.slice(0, 56)}`;
+    if (conv.messages.length === 0) {
+      conv.title = `sh: ${command.slice(0, 56)}`;
     }
-    this.activeConversation.messages.push(userMsg);
+    conv.messages.push(userMsg);
 
     const runRecord: ShellExecutionRecord = {
       id: randomUUID(),
@@ -496,12 +555,14 @@ export class ChatController {
       createdAt: Date.now(),
       shellRuns: [runRecord],
     };
-    this.activeConversation.messages.push(shellMsg);
+    conv.messages.push(shellMsg);
 
     const abortController = new AbortController();
     this.activeAbort = abortController;
-    callbacks.onStatusChange(true);
-    callbacks.onConversationUpdate(this.activeConversation);
+    if (isStillActive()) {
+      callbacks.onStatusChange(true);
+      callbacks.onConversationUpdate(conv);
+    }
 
     try {
       const execRes = await this.shellExecutor.execute(command, {
@@ -520,13 +581,18 @@ export class ChatController {
       runRecord.status = execRes.exitCode === 0 && !execRes.timedOut ? 'completed' : 'failed';
       shellMsg.latencyMs = execRes.durationMs;
     } finally {
-      if (this.activeAbort === abortController) {
+      const ownsAbort = this.activeAbort === abortController;
+      if (ownsAbort) {
         this.activeAbort = undefined;
       }
-      this.activeConversation.updatedAt = Date.now();
-      await this.historyStore.saveConversation(this.activeConversation);
-      callbacks.onStatusChange(false);
-      callbacks.onStreamEnd(this.activeConversation, shellMsg.id, false);
+      conv.updatedAt = Date.now();
+      await this.historyStore.saveConversation(conv);
+      if (ownsAbort) {
+        callbacks.onStatusChange(false);
+      }
+      if (isStillActive()) {
+        callbacks.onStreamEnd(conv, shellMsg.id, false);
+      }
     }
   }
 
@@ -553,13 +619,17 @@ export class ChatController {
    * Builds a strictly valid OpenAI/Anthropic message sequence:
    * - Guarantees every assistant.toolCalls entry is followed by matching role:'tool' responses.
    * - Strips orphaned toolCalls or orphaned tool results so prior aborts/errors never poison later turns.
+   * - When flattenTools is true (used when retrying without tool definitions), converts tool calls
+   *   and results into plain text so Anthropic/OpenAI never see tool blocks without tool definitions.
    */
-  private buildApiMessages(excludeId: string): ApiMessageParam[] {
-    const raw = this.activeConversation.messages.filter(
-      (m) => m.id !== excludeId && !m.error
-    );
+  private buildApiMessages(
+    conv: Conversation,
+    excludeId: string,
+    options: { flattenTools?: boolean } = {}
+  ): ApiMessageParam[] {
+    const flattenTools = Boolean(options.flattenTools);
+    const raw = conv.messages.filter((m) => m.id !== excludeId && !m.error);
 
-    // Index all available tool result IDs so we only keep complete tool_call groups.
     const availableToolIds = new Set<string>();
     for (const m of raw) {
       if (m.role === 'tool' && m.toolCallId) {
@@ -573,7 +643,7 @@ export class ChatController {
     for (const m of raw) {
       if (m.role === 'user') {
         if (m.attachments && m.attachments.length > 0) {
-          const attached = this.contextService.formatAttachmentsForPrompt(m.attachments);
+          const attached = this.contextFormatter.formatAttachmentsForPrompt(m.attachments);
           out.push({
             role: 'user',
             content: `${attached}\n\n${m.content}`,
@@ -595,7 +665,10 @@ export class ChatController {
 
       if (m.role === 'assistant') {
         const completeToolCalls =
-          m.toolCalls && m.toolCalls.length > 0 && m.toolCalls.every((tc) => availableToolIds.has(tc.id))
+          !flattenTools &&
+          m.toolCalls &&
+          m.toolCalls.length > 0 &&
+          m.toolCalls.every((tc) => availableToolIds.has(tc.id))
             ? m.toolCalls
             : undefined;
 
@@ -608,19 +681,21 @@ export class ChatController {
             content: m.content,
             toolCalls: completeToolCalls,
           });
-        } else if (m.content.trim()) {
-          out.push({ role: 'assistant', content: m.content });
-        } else if (m.shellRuns && m.shellRuns.length > 0) {
-          out.push({
-            role: 'assistant',
-            content: m.shellRuns.map(formatShellFallbackSummary).join('\n'),
-          });
+        } else if (m.content.trim() || (m.shellRuns && m.shellRuns.length > 0)) {
+          const parts: string[] = [];
+          if (m.content.trim()) {
+            parts.push(m.content.trim());
+          }
+          if (m.shellRuns && m.shellRuns.length > 0) {
+            parts.push(m.shellRuns.map(formatShellFallbackSummary).join('\n'));
+          }
+          out.push({ role: 'assistant', content: parts.join('\n\n') });
         }
         continue;
       }
 
       if (m.role === 'tool') {
-        if (m.toolCallId && validToolIds.has(m.toolCallId)) {
+        if (!flattenTools && m.toolCallId && validToolIds.has(m.toolCallId)) {
           out.push({
             role: 'tool',
             toolCallId: m.toolCallId,

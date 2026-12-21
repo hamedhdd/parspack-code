@@ -75,10 +75,13 @@ export class ShellExecutor implements IShellExecutor {
     const timeoutMs = Math.max(1000, options.timeoutMs);
     const startedAt = Date.now();
 
+    const isPosix = process.platform !== 'win32';
+
     return new Promise((resolve) => {
       const child = spawn(trimmed, {
         cwd,
         shell: true,
+        detached: isPosix,
         env: sanitizeChildEnv(),
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
@@ -91,6 +94,7 @@ export class ShellExecutor implements IShellExecutor {
       let truncated = false;
       let timedOut = false;
       let settled = false;
+      let sigkillTimer: ReturnType<typeof setTimeout> | undefined;
       let forceFinishTimer: ReturnType<typeof setTimeout> | undefined;
 
       const appendChunk = (target: Buffer[], chunk: Buffer, isStdout: boolean) => {
@@ -119,6 +123,27 @@ export class ShellExecutor implements IShellExecutor {
               stdio: 'ignore',
               windowsHide: true,
             });
+          } else if (isPosix && child.pid) {
+            try {
+              process.kill(-child.pid, 'SIGTERM');
+            } catch {
+              child.kill('SIGTERM');
+            }
+            if (!sigkillTimer) {
+              sigkillTimer = setTimeout(() => {
+                if (!settled && child.pid) {
+                  try {
+                    process.kill(-child.pid, 'SIGKILL');
+                  } catch {
+                    try {
+                      child.kill('SIGKILL');
+                    } catch {
+                      // Already exited.
+                    }
+                  }
+                }
+              }, 1000);
+            }
           } else {
             child.kill('SIGTERM');
           }
@@ -153,6 +178,9 @@ export class ShellExecutor implements IShellExecutor {
         }
         settled = true;
         clearTimeout(timer);
+        if (sigkillTimer) {
+          clearTimeout(sigkillTimer);
+        }
         if (forceFinishTimer) {
           clearTimeout(forceFinishTimer);
         }

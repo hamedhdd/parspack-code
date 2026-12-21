@@ -107,6 +107,7 @@ export interface CompletionRequest {
   stream: boolean;
   signal?: AbortSignal;
   tools?: ToolDefinition[];
+  toolChoice?: 'auto' | 'none';
 }
 
 export interface StreamChunk {

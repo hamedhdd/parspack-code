@@ -2,11 +2,13 @@ import {
   ApiProtocol,
   CompletionRequest,
   CompletionResult,
+  ContextAttachment,
   Conversation,
   ExtensionSettings,
   ModelInfo,
   ShellExecutionResult,
   StreamChunk,
+  TokenUsage,
 } from './types.js';
 
 export interface ILLMProvider {
@@ -59,4 +61,16 @@ export interface IShellExecutor {
     command: string,
     options: { timeoutMs: number; maxOutputBytes: number; cwd?: string; signal?: AbortSignal }
   ): Promise<ShellExecutionResult>;
+}
+
+export interface IContextFormatter {
+  formatAttachmentsForPrompt(attachments: ContextAttachment[]): string;
+}
+
+export interface IUsageRecorder {
+  record(usage: TokenUsage | undefined, latencyMs: number): void;
+}
+
+export interface ILogger {
+  appendLine(value: string): void;
 }

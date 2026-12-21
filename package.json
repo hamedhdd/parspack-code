@@ -2,7 +2,7 @@
   "name": "parspack-code",
   "displayName": "ParsPack Code",
   "description": "AI coding assistant for VS Code powered by ParsPack AI Studio (OpenAI & Anthropic compatible APIs, streaming chat, diff-preview edits, diagnostics fixes, and dynamic model switching).",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "publisher": "hamedhdd",
   "license": "MIT",
   "repository": {
@@ -341,8 +341,8 @@
             "disabled"
           ],
           "enumDescriptions": [
-            "Prompt for Approve/Deny confirmation before executing each shell command",
-            "Automatically execute shell commands requested by the model without prompting",
+            "Prompt for Approve/Deny confirmation before executing each shell command (recommended)",
+            "WARNING: Automatically executes any shell command requested by the model without prompting, including commands influenced by untrusted text inside attached files or command output",
             "Disable shell command tool access completely"
           ],
           "default": "ask",

@@ -47,11 +47,11 @@ VS Code AI coding assistant built for [ParsPack AI Studio](https://docs.parspack
 
 ### From Release `.vsix`
 
-1. Download `parspack-code-1.1.1.vsix` from the latest [GitHub Release](https://github.com/hamedhdd/parspack-code/releases/latest).
-2. Verify checksum if desired (`parspack-code-1.1.1.vsix.sha256`).
+1. Download `parspack-code-1.1.2.vsix` from the latest [GitHub Release](https://github.com/hamedhdd/parspack-code/releases/latest).
+2. Verify checksum if desired (`parspack-code-1.1.2.vsix.sha256`).
 3. Install in VS Code:
    ```bash
-   code --install-extension parspack-code-1.1.1.vsix
+   code --install-extension parspack-code-1.1.2.vsix
    ```
 
 ### From Source

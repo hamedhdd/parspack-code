@@ -8,6 +8,7 @@ import { OpenAICompatibleProvider } from '../out-test/api/openAIProvider.js';
 import { AnthropicCompatibleProvider } from '../out-test/api/anthropicProvider.js';
 import { ProviderFactory } from '../out-test/api/providerFactory.js';
 import { ShellExecutor, SHELL_TOOL_DEFINITION } from '../out-test/services/shellExecutor.js';
+import { ChatController } from '../out-test/services/chatController.js';
 
 describe('urlUtils', () => {
   it('normalizes trailing slashes and joins OpenAI /v1 paths cleanly', () => {
@@ -231,5 +232,227 @@ describe('ShellExecutor', () => {
     } finally {
       delete process.env.PARSPACK_API_KEY;
     }
+  });
+});
+
+function createFakeControllerHarness(providerImpl, overrides = {}) {
+  const saved = new Map();
+  const settings = {
+    baseUrl: 'https://ai.parspack.com/v1',
+    anthropicBaseUrl: 'https://ai.parspack.com/anthropic',
+    protocol: 'anthropic',
+    model: 'deepseek/deepseek-v4-flash',
+    temperature: 0.2,
+    maxTokens: 512,
+    systemPrompt: 'Test system prompt',
+    requestTimeoutMs: 5000,
+    inlineCompletionsEnabled: false,
+    inlineCompletionsDebounceMs: 650,
+    inlineCompletionsMaxTokens: 128,
+    maxHistoryConversations: 30,
+    maxContextFileBytes: 120000,
+    shellApprovalMode: 'auto',
+    shellTimeoutMs: 5000,
+    shellMaxOutputBytes: 4096,
+    shellMaxRounds: 1,
+    ...overrides,
+  };
+
+  const historyStore = {
+    listConversations: () => Array.from(saved.values()),
+    getConversation: (id) => saved.get(id),
+    saveConversation: async (conv) => {
+      saved.set(conv.id, structuredClone(conv));
+    },
+    deleteConversation: async (id) => {
+      saved.delete(id);
+    },
+    clearAll: async () => {
+      saved.clear();
+    },
+  };
+
+  const shellExecutor = {
+    getWorkingDirectory: () => process.cwd(),
+    execute: async (command) => ({
+      exitCode: command.includes('fail') ? 1 : 0,
+      stdout: command.includes('fail') ? '' : 'ok-out',
+      stderr: command.includes('fail') ? 'cmd failed' : '',
+      durationMs: 12,
+      cwd: process.cwd(),
+      truncated: false,
+      timedOut: false,
+    }),
+  };
+
+  const controller = new ChatController(
+    {
+      getSettings: () => settings,
+      getActiveBaseUrl: () => settings.anthropicBaseUrl,
+      updateSetting: async () => {},
+    },
+    {
+      getApiKey: async () => 'fake-key',
+      setApiKey: async () => {},
+      clearApiKey: async () => {},
+      hasApiKey: async () => true,
+      getKeySource: async () => 'secretStorage',
+    },
+    { create: () => providerImpl },
+    historyStore,
+    { formatAttachmentsForPrompt: () => '' },
+    shellExecutor,
+    { record: () => {} },
+    { appendLine: () => {} }
+  );
+
+  return { controller, saved, settings };
+}
+
+describe('ChatController', () => {
+  it('Bug 1: preserves and saves the aborted conversation when New Chat is clicked mid-stream', async () => {
+    let releaseAbort;
+    const provider = {
+      protocol: 'anthropic',
+      listModels: async () => [],
+      complete: async () => ({ content: '', model: 'm', latencyMs: 1 }),
+      streamChat: async (_k, _u, req, _t, onChunk) => {
+        onChunk({ textDelta: 'Partial answer' });
+        await new Promise((_resolve, reject) => {
+          const onAbort = () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            reject(err);
+          };
+          req.signal.addEventListener('abort', onAbort, { once: true });
+          releaseAbort = onAbort;
+        });
+        return { content: 'Partial answer', model: req.model, latencyMs: 5 };
+      },
+    };
+
+    const { controller, saved } = createFakeControllerHarness(provider);
+    const oldId = controller.getActiveConversation().id;
+    const streamEnds = [];
+    const callbacks = {
+      onConversationUpdate: () => {},
+      onStreamDelta: () => {},
+      onStreamEnd: (conv) => streamEnds.push(conv.id),
+      onStatusChange: () => {},
+    };
+
+    const turn = controller.sendMessage('Original prompt', [], callbacks);
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Switch to a brand new chat mid-stream
+    const newConv = controller.newConversation();
+    assert.notEqual(newConv.id, oldId);
+    await turn;
+
+    const savedOld = saved.get(oldId);
+    assert.ok(savedOld, 'Aborted conversation must be saved');
+    assert.equal(savedOld.messages[0].content, 'Original prompt');
+    assert.equal(savedOld.messages[1].content, 'Partial answer');
+    assert.equal(saved.has(newConv.id), false, 'Untouched new conversation must not be overwritten by aborted turn');
+    assert.deepEqual(streamEnds, [], 'Aborted background turn must not fire onStreamEnd for inactive chat');
+    void releaseAbort;
+  });
+
+  it('Bug 2: waits for previous turn cleanup so stale idle status never clobbers a new turn', async () => {
+    let callCount = 0;
+    const provider = {
+      protocol: 'anthropic',
+      listModels: async () => [],
+      complete: async () => ({ content: '', model: 'm', latencyMs: 1 }),
+      streamChat: async (_k, _u, req, _t, onChunk) => {
+        callCount += 1;
+        const myCall = callCount;
+        if (myCall === 1) {
+          await new Promise((_resolve, reject) => {
+            req.signal.addEventListener('abort', () => {
+              setTimeout(() => {
+                const err = new Error('Aborted');
+                err.name = 'AbortError';
+                reject(err);
+              }, 30);
+            }, { once: true });
+          });
+        }
+        onChunk({ textDelta: 'Second reply' });
+        return { content: 'Second reply', model: req.model, latencyMs: 5 };
+      },
+    };
+
+    const { controller } = createFakeControllerHarness(provider);
+    const statuses = [];
+    const callbacks = {
+      onConversationUpdate: () => {},
+      onStreamDelta: () => {},
+      onStreamEnd: () => {},
+      onStatusChange: (busy) => statuses.push(busy),
+    };
+
+    const first = controller.sendMessage('First', [], callbacks);
+    await new Promise((r) => setTimeout(r, 10));
+    const second = controller.sendMessage('Second', [], callbacks);
+    await Promise.all([first, second]);
+
+    // Must never have [true, true, false, false] where turn 1 clears busy after turn 2 starts
+    assert.deepEqual(statuses, [true, false, true, false]);
+    const msgs = controller.getActiveConversation().messages;
+    assert.equal(msgs[msgs.length - 1].content, 'Second reply');
+  });
+
+  it('Bug 3: sends tools + toolChoice=none on wrap-up round and empty-response fallback (Anthropic safe)', async () => {
+    const seenStreamRequests = [];
+    const seenCompleteRequests = [];
+    let streamTurn = 0;
+
+    const provider = {
+      protocol: 'anthropic',
+      listModels: async () => [],
+      streamChat: async (_k, _u, req) => {
+        seenStreamRequests.push(req);
+        streamTurn += 1;
+        if (streamTurn === 1) {
+          return {
+            content: '',
+            model: req.model,
+            latencyMs: 5,
+            toolCalls: [{ id: 'toolu_1', name: 'run_shell_command', argumentsJson: '{"command":"fail_cmd"}' }],
+          };
+        }
+        // Final wrap-up round returns empty text to also trigger fallback completion
+        return { content: '', model: req.model, latencyMs: 5 };
+      },
+      complete: async (_k, _u, req) => {
+        seenCompleteRequests.push(req);
+        return { content: 'Recovered explanation of shell error', model: req.model, latencyMs: 5 };
+      },
+    };
+
+    const { controller } = createFakeControllerHarness(provider, { shellMaxRounds: 1 });
+    await controller.sendMessage('Run failing cmd', [], {
+      onConversationUpdate: () => {},
+      onStreamDelta: () => {},
+      onStreamEnd: () => {},
+      onStatusChange: () => {},
+    });
+
+    assert.equal(seenStreamRequests.length, 2);
+    assert.equal(seenStreamRequests[0].toolChoice, 'auto');
+    assert.ok(seenStreamRequests[0].tools?.length === 1);
+
+    // Wrap-up round must include tools with toolChoice: 'none' because history has tool_use/tool_result
+    assert.equal(seenStreamRequests[1].toolChoice, 'none');
+    assert.ok(seenStreamRequests[1].tools?.length === 1);
+
+    // Empty-response fallback must also keep tools + toolChoice: 'none'
+    assert.equal(seenCompleteRequests.length, 1);
+    assert.equal(seenCompleteRequests[0].toolChoice, 'none');
+    assert.ok(seenCompleteRequests[0].tools?.length === 1);
+
+    const msgs = controller.getActiveConversation().messages;
+    assert.equal(msgs[msgs.length - 1].content, 'Recovered explanation of shell error');
   });
 });

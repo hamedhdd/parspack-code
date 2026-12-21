@@ -5,6 +5,21 @@ All notable changes to **ParsPack Code** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-21
+
+### Fixed
+- **Preserved aborted conversations on chat switch (`ChatController`)**: Captured the target `Conversation` reference once at the start of `sendMessage()` and `runDirectShellCommand()` so clicking **New Chat** or loading another conversation mid-stream saves the aborted chat (prompt, partial text, and stop note) instead of overwriting the newly active chat.
+- **Eliminated stale idle status race**: `sendMessage()` now awaits `activeTurnPromise` after aborting any prior turn so an older turn's `finally` block can never emit a stale `onStatusChange(false)` or pop the new turn's placeholder.
+- **Anthropic protocol compatibility on tool-less follow-up calls**:
+  - Added `toolChoice?: 'auto' | 'none'` support to both `OpenAICompatibleProvider` (`tool_choice: 'none'`) and `AnthropicCompatibleProvider` (`tool_choice: { type: 'none' }`).
+  - Final wrap-up rounds and empty-response fallbacks now keep `tools` defined with `toolChoice: 'none'` instead of omitting `tools` while `tool_use` / `tool_result` blocks exist in history.
+  - When retrying without tools (`toolUnsupported`) or serializing Anthropic messages without `tools`, tool calls and results are flattened into plain text.
+- **POSIX process-group cleanup (`ShellExecutor`)**: On macOS/Linux, spawned shell commands now use `detached: true` and terminate the entire process group via `process.kill(-child.pid, 'SIGTERM')` (escalating to `SIGKILL` after 1 s) so child processes like dev servers or hung tests are not left orphaned.
+
+### Added
+- Security warning on `parspackCode.shell.mode = "auto"` in both VS Code settings schema and the Settings webview view regarding untrusted text in attached files or command output.
+- Comprehensive `ChatController` unit tests in `test/run-tests.mjs` covering mid-stream chat switching, turn overlap synchronization, and Anthropic-safe wrap-up/fallback tool payloads.
+
 ## [1.1.1] - 2026-12-21
 
 ### Fixed
