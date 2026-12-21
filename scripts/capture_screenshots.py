@@ -47,7 +47,29 @@ SAMPLE_CONVERSATION = {
             'latencyMs': 840,
             'usage': {'promptTokens': 312, 'completionTokens': 198, 'totalTokens': 510},
             'content': (
-                'Here is a minimal retry wrapper that honors `AbortSignal` during both the fetch call and the backoff sleep.\n\n'
+                'Ran `git status -s` to check modified files before applying changes.'
+            ),
+            'shellRuns': [
+                {
+                    'id': 'sr1',
+                    'command': 'git status -s',
+                    'cwd': 'C:\\Users\\dev\\my-project',
+                    'status': 'completed',
+                    'exitCode': 0,
+                    'durationMs': 42,
+                    'stdout': ' M src/http/client.ts\n?? test/client.test.ts'
+                }
+            ]
+        },
+        {
+            'id': 'm3',
+            'role': 'assistant',
+            'model': 'deepseek/deepseek-v4-flash',
+            'createdAt': 1797855015000,
+            'latencyMs': 840,
+            'usage': {'promptTokens': 312, 'completionTokens': 198, 'totalTokens': 510},
+            'content': (
+                'Here is a minimal retry wrapper that honors `AbortSignal`.\n\n'
                 '```typescript\n'
                 'export async function fetchWithRetry(\n'
                 '  url: string,\n'
@@ -59,14 +81,11 @@ SAMPLE_CONVERSATION = {
                 '    if (res.status !== 429 && res.status < 500)\n'
                 '      return res;\n'
                 '    if (i === retries) return res;\n'
-                '    const ms = Math.min(2000, 250 * 2 ** i);\n'
-                '    await sleep(ms, init.signal ?? undefined);\n'
+                '    await sleep(250 * 2 ** i, init.signal);\n'
                 '  }\n'
                 '  throw new Error("Retries exhausted");\n'
                 '}\n'
-                '```\n\n'
-                '- Respects `429` and `5xx` only, failing fast on `400`/`401`/`402`.\n'
-                '- Cancels immediately if the caller aborts during backoff.'
+                '```'
             )
         }
     ]

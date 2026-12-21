@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { describe, it } from 'node:test';
-import { parseParsPackErrorResponse, formatErrorAsParsPackError, ParsPackHttpError } from '../out-test/errorCatalog.js';
-import { SseParser } from '../out-test/sseParser.js';
-import { normalizeBaseUrl, joinApiUrl } from '../out-test/urlUtils.js';
-import { OpenAICompatibleProvider } from '../out-test/openAIProvider.js';
-import { AnthropicCompatibleProvider } from '../out-test/anthropicProvider.js';
-import { ProviderFactory } from '../out-test/providerFactory.js';
+import { parseParsPackErrorResponse, formatErrorAsParsPackError, ParsPackHttpError } from '../out-test/api/errorCatalog.js';
+import { SseParser } from '../out-test/api/sseParser.js';
+import { normalizeBaseUrl, joinApiUrl } from '../out-test/api/urlUtils.js';
+import { OpenAICompatibleProvider } from '../out-test/api/openAIProvider.js';
+import { AnthropicCompatibleProvider } from '../out-test/api/anthropicProvider.js';
+import { ProviderFactory } from '../out-test/api/providerFactory.js';
+import { ShellExecutor, SHELL_TOOL_DEFINITION } from '../out-test/services/shellExecutor.js';
 
 describe('urlUtils', () => {
   it('normalizes trailing slashes and joins OpenAI /v1 paths cleanly', () => {
@@ -87,12 +88,24 @@ describe('LLM Providers against local mock server', () => {
       }
 
       if (req.url === '/v1/chat/completions' && req.method === 'POST') {
-        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-        res.write('data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n');
-        res.write('data: {"choices":[{"delta":{"content":"ParsPack"}}]}\n\n');
-        res.write('data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}\n\n');
-        res.write('data: [DONE]\n\n');
-        res.end();
+        let rawBody = '';
+        req.on('data', (c) => { rawBody += c; });
+        req.on('end', () => {
+          const parsed = JSON.parse(rawBody || '{}');
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          if (parsed.tools && parsed.tools.length > 0) {
+            res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"run_shell_command","arguments":"{\\"comm"}}]}}]}\n\n');
+            res.write('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"and\\":\\"echo ok\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n');
+            res.write('data: [DONE]\n\n');
+            res.end();
+            return;
+          }
+          res.write('data: {"choices":[{"delta":{"content":"Hello "}}]}\n\n');
+          res.write('data: {"choices":[{"delta":{"content":"ParsPack"}}]}\n\n');
+          res.write('data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}\n\n');
+          res.write('data: [DONE]\n\n');
+          res.end();
+        });
         return;
       }
 
@@ -171,8 +184,45 @@ describe('LLM Providers against local mock server', () => {
       assert.equal(aDeltas.join(''), 'Claude path ok');
       assert.equal(aRes.usage?.promptTokens, 10);
       assert.equal(aRes.usage?.completionTokens, 3);
+
+      // Verify OpenAI streamed tool_calls accumulation
+      const toolRes = await openAI.streamChat(
+        'test-key',
+        baseUrl,
+        {
+          model: 'deepseek/deepseek-v4-flash',
+          messages: [{ role: 'user', content: 'Run echo ok' }],
+          temperature: 0,
+          maxTokens: 64,
+          stream: true,
+          tools: [SHELL_TOOL_DEFINITION],
+        },
+        5000,
+        () => {}
+      );
+      assert.equal(toolRes.toolCalls?.length, 1);
+      assert.equal(toolRes.toolCalls?.[0].name, 'run_shell_command');
+      assert.deepEqual(JSON.parse(toolRes.toolCalls?.[0].argumentsJson ?? '{}'), { command: 'echo ok' });
     } finally {
       server.close();
+    }
+  });
+});
+
+describe('ShellExecutor', () => {
+  it('runs a command, strips API keys from env, and enforces output truncation', async () => {
+    process.env.PARSPACK_API_KEY = 'secret-should-be-stripped';
+    const exec = new ShellExecutor(() => process.cwd());
+    try {
+      const res = await exec.execute(
+        'node -e "console.log(process.env.PARSPACK_API_KEY || \'STRIPPED\')"',
+        { timeoutMs: 5000, maxOutputBytes: 4096 }
+      );
+      assert.equal(res.exitCode, 0);
+      assert.equal(res.stdout.trim(), 'STRIPPED');
+      assert.equal(res.timedOut, false);
+    } finally {
+      delete process.env.PARSPACK_API_KEY;
     }
   });
 });

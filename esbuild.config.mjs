@@ -22,7 +22,8 @@ const libCtx = await esbuild.context({
     'src/api/urlUtils.ts',
     'src/api/openAIProvider.ts',
     'src/api/anthropicProvider.ts',
-    'src/api/providerFactory.ts'
+    'src/api/providerFactory.ts',
+    'src/services/shellExecutor.ts'
   ],
   bundle: true,
   format: 'esm',

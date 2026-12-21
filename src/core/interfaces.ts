@@ -5,6 +5,7 @@ import {
   Conversation,
   ExtensionSettings,
   ModelInfo,
+  ShellExecutionResult,
   StreamChunk,
 } from './types.js';
 
@@ -50,4 +51,12 @@ export interface IHistoryStore {
   saveConversation(conversation: Conversation): Promise<void>;
   deleteConversation(id: string): Promise<void>;
   clearAll(): Promise<void>;
+}
+
+export interface IShellExecutor {
+  getWorkingDirectory(): string;
+  execute(
+    command: string,
+    options: { timeoutMs: number; maxOutputBytes: number; cwd?: string; signal?: AbortSignal }
+  ): Promise<ShellExecutionResult>;
 }

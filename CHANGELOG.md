@@ -5,6 +5,23 @@ All notable changes to **ParsPack Code** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-21
+
+### Added
+- **Shell command tool access** (`src/services/shellExecutor.ts`): Models can request `run_shell_command` tool calls (OpenAI `tools` and Anthropic `tool_use` SSE streaming supported) inside the active workspace directory.
+  - Inline **Shell execution cards** in chat showing command, working directory, status badge (`Approval required`, `Running`, `Exit 0`, `Exit N`, `Denied`), duration (`tabular-nums`), and stdout/stderr output.
+  - Configurable `parspackCode.shell.mode` (`ask` default with inline Approve/Deny buttons, `auto`, or `disabled`), `parspackCode.shell.timeoutMs`, and `parspackCode.shell.maxOutputBytes`.
+  - Direct `/sh <command>` shortcut in the chat composer for running shell commands manually.
+  - Automatic graceful fallback if a selected model does not support tool calling (`400`/`422`).
+- Added Shell access mode and timeout controls directly inside the **Settings** view.
+
+### Changed
+- **Composer keyboard UX**: Pressing `Enter` now sends the message immediately and clears the prompt textarea cleanly; `Ctrl+Shift+Enter` (and `Shift+Enter`) inserts a newline at the cursor.
+- **Settings save flow**: Saving settings now automatically returns to the **Chat** view and focuses the prompt input (validation errors stay on Settings with an inline error notice).
+
+### Security
+- Stripped `PARSPACK_API_KEY` and `ABRHA_API_KEY` from spawned shell child process environments and enforced timeout/abort process-tree termination.
+
 ## [1.0.1] - 2026-12-21
 
 ### Added

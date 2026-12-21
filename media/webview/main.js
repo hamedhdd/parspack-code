@@ -20,6 +20,7 @@
     trash: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>',
     alert: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>',
     download: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>',
+    terminal: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>',
   };
 
   const state = {
@@ -33,6 +34,8 @@
       maxTokens: 4096,
       systemPrompt: '',
       inlineCompletionsEnabled: false,
+      shellApprovalMode: 'ask',
+      shellTimeoutMs: 30000,
     },
     keySource: 'none',
     models: [{ id: 'deepseek/deepseek-v4-flash' }],
@@ -212,9 +215,50 @@
     );
   }
 
+  function renderShellRun(run) {
+    let badgeText = run.status;
+    if (run.status === 'pending') badgeText = 'Approval required';
+    else if (run.status === 'running') badgeText = 'Running...';
+    else if (run.status === 'denied') badgeText = 'Denied';
+    else if (run.timedOut) badgeText = 'Timed out';
+    else if (run.exitCode !== undefined && run.exitCode !== null) {
+      badgeText = 'Exit ' + run.exitCode + (typeof run.durationMs === 'number' ? ' · ' + run.durationMs + ' ms' : '');
+    }
+
+    const actionsHtml = run.status === 'pending'
+      ? '<div class="shell-actions">' +
+          '<button class="btn btn-primary" type="button" data-shell-approve="' + escapeHtml(run.id) + '">Approve</button>' +
+          '<button class="btn btn-danger" type="button" data-shell-deny="' + escapeHtml(run.id) + '">Deny</button>' +
+        '</div>'
+      : '';
+
+    const stdoutHtml = run.stdout && run.stdout.trim()
+      ? '<pre class="shell-output">' + escapeHtml(run.stdout.trim()) + '</pre>'
+      : '';
+    const stderrHtml = run.stderr && run.stderr.trim()
+      ? '<pre class="shell-output stderr">' + escapeHtml(run.stderr.trim()) + '</pre>'
+      : '';
+
+    return (
+      '<div class="shell-card">' +
+        '<div class="shell-header">' +
+          '<span class="shell-header-left">' + ICONS.terminal + '<span>Shell</span></span>' +
+          '<span class="shell-badge ' + escapeHtml(run.status) + '">' + escapeHtml(badgeText) + '</span>' +
+        '</div>' +
+        '<pre class="shell-cmd">$ ' + escapeHtml(run.command || '') + '</pre>' +
+        (run.cwd ? '<div class="shell-cwd">' + escapeHtml(run.cwd) + '</div>' : '') +
+        actionsHtml +
+        stdoutHtml +
+        stderrHtml +
+      '</div>'
+    );
+  }
+
   function renderChatView() {
     codeRegistry = new Map();
-    const messages = state.conversation.messages || [];
+    const messages = (state.conversation.messages || []).filter(function (m) {
+      return m.role !== 'tool';
+    });
     const needsKey = state.keySource === 'none';
 
     const keyBanner = needsKey
@@ -272,9 +316,14 @@
           if (msg.role === 'user') {
             bodyHtml = '<div class="msg-user-body">' + escapeHtml(msg.content) + '</div>';
           } else {
+            const hasShell = Array.isArray(msg.shellRuns) && msg.shellRuns.length > 0;
+            const shellHtml = hasShell
+              ? msg.shellRuns.map(renderShellRun).join('')
+              : '';
+
             const contentHtml = msg.content
               ? '<div class="msg-assistant-body" data-msg-id="' + escapeHtml(msg.id) + '">' + renderMarkdown(msg.content, msg.id) + '</div>'
-              : (state.busy ? '<div class="streaming-note" data-msg-id="' + escapeHtml(msg.id) + '">Generating response...</div>' : '');
+              : (state.busy && !hasShell ? '<div class="streaming-note" data-msg-id="' + escapeHtml(msg.id) + '">Generating response...</div>' : '');
 
             const errHtml = msg.error
               ? '<div class="error-card">' +
@@ -284,7 +333,7 @@
                 '</div>'
               : '';
 
-            bodyHtml = contentHtml + errHtml;
+            bodyHtml = contentHtml + shellHtml + errHtml;
           }
 
           return (
@@ -347,17 +396,17 @@
             '<button class="chip-action" type="button" data-action="attachGitDiff">' + ICONS.diff + '<span>Git diff</span></button>' +
           '</div>' +
           pendingChips +
-          '<textarea id="prompt-input" class="composer-input" placeholder="Ask ParsPack Code about your project..." aria-label="Prompt input">' + escapeHtml(state.draft) + '</textarea>' +
+          '<textarea id="prompt-input" class="composer-input" placeholder="Ask ParsPack Code or run /sh <command>..." aria-label="Prompt input">' + escapeHtml(state.draft) + '</textarea>' +
           '<div class="composer-footer">' +
             '<select id="model-picker" class="model-select" aria-label="Select model">' + extraOption + modelOptions + '</select>' +
             '<div class="composer-send-group">' +
-              '<span class="keycap">' + (state.busy ? 'Esc' : 'Ctrl+Enter') + '</span>' +
+              '<span class="keycap" title="Ctrl+Shift+Enter for new line">' + (state.busy ? 'Esc' : 'Enter') + '</span>' +
               actionBtn +
             '</div>' +
           '</div>' +
         '</div>' +
         '<div class="status-strip">' +
-          '<span>' + escapeHtml(state.settings.protocol === 'anthropic' ? 'Anthropic API' : 'OpenAI API') + '</span>' +
+          '<span>' + escapeHtml((state.settings.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI') + ' · Shell: ' + (state.settings.shellApprovalMode || 'ask')) + '</span>' +
           '<span>' + escapeHtml(usageText) + '</span>' +
         '</div>' +
       '</footer>'
@@ -476,6 +525,20 @@
               '<label class="field-label" for="cfg-system">System prompt</label>' +
               '<textarea id="cfg-system" class="field-textarea">' + escapeHtml(s.systemPrompt || '') + '</textarea>' +
             '</div>' +
+            '<div class="field-row">' +
+              '<div class="field">' +
+                '<label class="field-label" for="cfg-shell-mode">Shell access</label>' +
+                '<select id="cfg-shell-mode" class="field-select">' +
+                  '<option value="ask"' + ((s.shellApprovalMode || 'ask') === 'ask' ? ' selected' : '') + '>Ask before run</option>' +
+                  '<option value="auto"' + (s.shellApprovalMode === 'auto' ? ' selected' : '') + '>Auto-approve</option>' +
+                  '<option value="disabled"' + (s.shellApprovalMode === 'disabled' ? ' selected' : '') + '>Disabled</option>' +
+                '</select>' +
+              '</div>' +
+              '<div class="field">' +
+                '<label class="field-label" for="cfg-shell-timeout">Shell timeout (ms)</label>' +
+                '<input id="cfg-shell-timeout" class="field-input" type="number" step="1000" min="1000" max="300000" value="' + escapeHtml(String(s.shellTimeoutMs || 30000)) + '" />' +
+              '</div>' +
+            '</div>' +
             '<label class="field-check">' +
               '<input id="cfg-inline" type="checkbox"' + (s.inlineCompletionsEnabled ? ' checked' : '') + ' />' +
               '<span>Enable opt-in inline ghost-text completions</span>' +
@@ -490,13 +553,14 @@
     );
   }
 
-  function render() {
+  function render(syncDraftFromDom) {
     const root = document.getElementById('app');
     if (!root) return;
 
+    const shouldSync = syncDraftFromDom !== false;
     const prevInput = document.getElementById('prompt-input');
     const keepFocus = prevInput && document.activeElement === prevInput;
-    if (prevInput) {
+    if (shouldSync && prevInput) {
       state.draft = prevInput.value;
     }
 
@@ -528,10 +592,18 @@
     const text = (input ? input.value : state.draft).trim();
     if (!text || state.busy) return;
     state.draft = '';
+    if (input) {
+      input.value = '';
+    }
     const attachments = state.attachments.slice();
     state.attachments = [];
     vscode.postMessage({ type: 'send', prompt: text, attachments: attachments });
-    render();
+    render(false);
+    const nextInput = document.getElementById('prompt-input');
+    if (nextInput) {
+      nextInput.value = '';
+      nextInput.focus();
+    }
   }
 
   // Delegated click & input handlers
@@ -603,6 +675,18 @@
       return;
     }
 
+    const approveBtn = target.closest('[data-shell-approve]');
+    if (approveBtn) {
+      vscode.postMessage({ type: 'shellApprove', shellRunId: approveBtn.getAttribute('data-shell-approve') });
+      return;
+    }
+
+    const denyBtn = target.closest('[data-shell-deny]');
+    if (denyBtn) {
+      vscode.postMessage({ type: 'shellDeny', shellRunId: denyBtn.getAttribute('data-shell-deny') });
+      return;
+    }
+
     const actionEl = target.closest('[data-action]');
     if (!actionEl) return;
     const action = actionEl.getAttribute('data-action');
@@ -667,6 +751,8 @@
         const temp = document.getElementById('cfg-temp');
         const maxTok = document.getElementById('cfg-max-tokens');
         const sys = document.getElementById('cfg-system');
+        const shellMode = document.getElementById('cfg-shell-mode');
+        const shellTimeout = document.getElementById('cfg-shell-timeout');
         const inline = document.getElementById('cfg-inline');
         vscode.postMessage({
           type: 'saveSettings',
@@ -677,6 +763,8 @@
           temperature: temp ? Number(temp.value) : 0.2,
           maxTokens: maxTok ? Number(maxTok.value) : 4096,
           systemPrompt: sys ? sys.value : '',
+          shellApprovalMode: shellMode ? shellMode.value : 'ask',
+          shellTimeoutMs: shellTimeout ? Number(shellTimeout.value) : 30000,
           inlineCompletionsEnabled: inline ? Boolean(inline.checked) : false,
         });
         break;
@@ -705,12 +793,36 @@
   });
 
   document.addEventListener('keydown', function (ev) {
-    if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && state.tab === 'chat') {
-      ev.preventDefault();
-      submitChat();
-    } else if (ev.key === 'Escape' && state.busy) {
+    const target = ev.target;
+    if (ev.key === 'Escape' && state.busy) {
       ev.preventDefault();
       vscode.postMessage({ type: 'stop' });
+      return;
+    }
+
+    if (
+      state.tab === 'chat' &&
+      target instanceof HTMLTextAreaElement &&
+      target.id === 'prompt-input' &&
+      ev.key === 'Enter' &&
+      !ev.isComposing
+    ) {
+      if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey) {
+        // Explicit Ctrl+Shift+Enter inserts a newline at the cursor position.
+        ev.preventDefault();
+        const start = target.selectionStart ?? target.value.length;
+        const end = target.selectionEnd ?? target.value.length;
+        target.value = target.value.slice(0, start) + '\n' + target.value.slice(end);
+        target.selectionStart = target.selectionEnd = start + 1;
+        state.draft = target.value;
+        return;
+      }
+      if (ev.shiftKey) {
+        // Allow Shift+Enter newline too.
+        return;
+      }
+      ev.preventDefault();
+      submitChat();
     }
   });
 
@@ -784,6 +896,14 @@
       case 'notice':
         showNotice(msg.level || 'info', msg.text || '');
         break;
+
+      case 'settingsSaved': {
+        state.tab = 'chat';
+        render(false);
+        const focusEl = document.getElementById('prompt-input');
+        if (focusEl) focusEl.focus();
+        break;
+      }
 
       case 'connectionResult':
         state.testingConnection = false;

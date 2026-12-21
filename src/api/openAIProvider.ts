@@ -1,10 +1,12 @@
 import { ILLMProvider } from '../core/interfaces.js';
 import {
+  ApiMessageParam,
   CompletionRequest,
   CompletionResult,
   ModelInfo,
   StreamChunk,
   TokenUsage,
+  ToolCallRequest,
 } from '../core/types.js';
 import { ParsPackHttpError, parseParsPackErrorResponse } from './errorCatalog.js';
 import { readSseStream } from './sseParser.js';
@@ -24,7 +26,17 @@ interface OpenAIModelsResponse {
 
 interface OpenAIStreamPayload {
   choices?: Array<{
-    delta?: { content?: string | null };
+    delta?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        index?: number;
+        id?: string;
+        function?: {
+          name?: string;
+          arguments?: string;
+        };
+      }>;
+    };
     finish_reason?: string | null;
   }>;
   usage?: {
@@ -37,7 +49,14 @@ interface OpenAIStreamPayload {
 
 interface OpenAIChatResponse {
   choices?: Array<{
-    message?: { content?: string | null };
+    message?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        id?: string;
+        function?: { name?: string; arguments?: string };
+      }>;
+    };
+    finish_reason?: string | null;
   }>;
   usage?: {
     prompt_tokens?: number;
@@ -45,6 +64,44 @@ interface OpenAIChatResponse {
     total_tokens?: number;
   };
   model?: string;
+}
+
+function serializeOpenAIMessages(
+  messages: ApiMessageParam[],
+  systemPrompt?: string
+): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  if (systemPrompt) {
+    out.push({ role: 'system', content: systemPrompt });
+  }
+  for (const m of messages) {
+    if (m.role === 'tool' && m.toolCallId) {
+      out.push({
+        role: 'tool',
+        tool_call_id: m.toolCallId,
+        content: m.content,
+      });
+    } else if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
+      out.push({
+        role: 'assistant',
+        content: m.content || null,
+        tool_calls: m.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: {
+            name: tc.name,
+            arguments: tc.argumentsJson || '{}',
+          },
+        })),
+      });
+    } else {
+      out.push({
+        role: m.role,
+        content: m.content,
+      });
+    }
+  }
+  return out;
 }
 
 export function createCombinedSignal(timeoutMs: number, externalSignal?: AbortSignal): {
@@ -139,11 +196,9 @@ export class OpenAICompatibleProvider implements ILLMProvider {
     const startedAt = Date.now();
     const { signal, cleanup } = createCombinedSignal(timeoutMs, request.signal);
 
-    const messages = request.systemPrompt
-      ? [{ role: 'system' as const, content: request.systemPrompt }, ...request.messages]
-      : request.messages;
+    const messages = serializeOpenAIMessages(request.messages, request.systemPrompt);
 
-    const body = {
+    const body: Record<string, unknown> = {
       model: request.model,
       messages,
       temperature: request.temperature,
@@ -151,6 +206,17 @@ export class OpenAICompatibleProvider implements ILLMProvider {
       stream: true,
       stream_options: { include_usage: true },
     };
+    if (request.tools && request.tools.length > 0) {
+      body.tools = request.tools.map((t) => ({
+        type: 'function',
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        },
+      }));
+      body.tool_choice = 'auto';
+    }
 
     try {
       const response = await fetch(url, {
@@ -171,6 +237,8 @@ export class OpenAICompatibleProvider implements ILLMProvider {
 
       let fullContent = '';
       let usage: TokenUsage | undefined;
+      let finishReason: string | undefined;
+      const toolCallsByIndex = new Map<number, ToolCallRequest>();
 
       await readSseStream(response, (evt) => {
         if (evt.data === '[DONE]') {
@@ -196,6 +264,28 @@ export class OpenAICompatibleProvider implements ILLMProvider {
           onChunk({ textDelta: delta });
         }
 
+        const deltaToolCalls = choice?.delta?.tool_calls;
+        if (Array.isArray(deltaToolCalls)) {
+          for (const tc of deltaToolCalls) {
+            const idx = typeof tc.index === 'number' ? tc.index : 0;
+            const current = toolCallsByIndex.get(idx) ?? {
+              id: tc.id ?? `call_${idx}`,
+              name: '',
+              argumentsJson: '',
+            };
+            if (tc.id) {
+              current.id = tc.id;
+            }
+            if (tc.function?.name) {
+              current.name += tc.function.name;
+            }
+            if (tc.function?.arguments) {
+              current.argumentsJson += tc.function.arguments;
+            }
+            toolCallsByIndex.set(idx, current);
+          }
+        }
+
         if (parsed.usage) {
           usage = {
             promptTokens: parsed.usage.prompt_tokens ?? 0,
@@ -206,15 +296,27 @@ export class OpenAICompatibleProvider implements ILLMProvider {
         }
 
         if (choice?.finish_reason) {
+          finishReason = choice.finish_reason;
           onChunk({ finishReason: choice.finish_reason });
         }
       });
+
+      const toolCalls = Array.from(toolCallsByIndex.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([, tc]) => tc)
+        .filter((tc) => tc.name.trim().length > 0);
+
+      if (toolCalls.length > 0) {
+        onChunk({ toolCalls });
+      }
 
       return {
         content: fullContent,
         model: request.model,
         latencyMs: Date.now() - startedAt,
         usage,
+        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+        finishReason,
       };
     } finally {
       cleanup();
@@ -231,17 +333,26 @@ export class OpenAICompatibleProvider implements ILLMProvider {
     const startedAt = Date.now();
     const { signal, cleanup } = createCombinedSignal(timeoutMs, request.signal);
 
-    const messages = request.systemPrompt
-      ? [{ role: 'system' as const, content: request.systemPrompt }, ...request.messages]
-      : request.messages;
+    const messages = serializeOpenAIMessages(request.messages, request.systemPrompt);
 
-    const body = {
+    const body: Record<string, unknown> = {
       model: request.model,
       messages,
       temperature: request.temperature,
       max_tokens: request.maxTokens,
       stream: false,
     };
+    if (request.tools && request.tools.length > 0) {
+      body.tools = request.tools.map((t) => ({
+        type: 'function',
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.parameters,
+        },
+      }));
+      body.tool_choice = 'auto';
+    }
 
     try {
       const response = await fetch(url, {
@@ -261,7 +372,15 @@ export class OpenAICompatibleProvider implements ILLMProvider {
       }
 
       const payload = (await response.json()) as OpenAIChatResponse;
-      const content = payload.choices?.[0]?.message?.content ?? '';
+      const choice = payload.choices?.[0];
+      const content = choice?.message?.content ?? '';
+      const toolCalls: ToolCallRequest[] = (choice?.message?.tool_calls ?? [])
+        .filter((tc) => Boolean(tc.function?.name))
+        .map((tc, idx) => ({
+          id: tc.id ?? `call_${idx}`,
+          name: tc.function?.name ?? '',
+          argumentsJson: tc.function?.arguments ?? '{}',
+        }));
       const usage: TokenUsage | undefined = payload.usage
         ? {
             promptTokens: payload.usage.prompt_tokens ?? 0,
@@ -275,6 +394,8 @@ export class OpenAICompatibleProvider implements ILLMProvider {
         model: payload.model ?? request.model,
         latencyMs: Date.now() - startedAt,
         usage,
+        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+        finishReason: choice?.finish_reason ?? undefined,
       };
     } finally {
       cleanup();

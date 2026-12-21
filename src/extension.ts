@@ -14,6 +14,7 @@ import { CodeApplyService } from './services/codeApplyService.js';
 import { ContextService } from './services/contextService.js';
 import { HistoryService } from './services/historyService.js';
 import { ModelService } from './services/modelService.js';
+import { ShellExecutor } from './services/shellExecutor.js';
 import { UsageTracker } from './services/usageTracker.js';
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -36,12 +37,16 @@ export function activate(context: vscode.ExtensionContext): void {
   const contextService = new ContextService(settingsService);
   const codeApplyService = new CodeApplyService(context);
   const agentConfigService = new AgentConfigService(settingsService);
+  const shellExecutor = new ShellExecutor(
+    () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
+  );
   const chatController = new ChatController(
     settingsService,
     secretStore,
     providerFactory,
     historyService,
     contextService,
+    shellExecutor,
     usageTracker,
     output
   );

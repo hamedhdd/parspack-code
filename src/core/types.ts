@@ -1,6 +1,37 @@
 export type ApiProtocol = 'openai' | 'anthropic';
 
-export type ChatRole = 'system' | 'user' | 'assistant';
+export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
+
+export type ShellApprovalMode = 'ask' | 'auto' | 'disabled';
+
+export interface ToolCallRequest {
+  id: string;
+  name: string;
+  argumentsJson: string;
+}
+
+export interface ShellExecutionRecord {
+  id: string;
+  command: string;
+  cwd: string;
+  status: 'pending' | 'running' | 'completed' | 'denied' | 'failed';
+  exitCode?: number | null;
+  stdout?: string;
+  stderr?: string;
+  durationMs?: number;
+  truncated?: boolean;
+  timedOut?: boolean;
+}
+
+export interface ShellExecutionResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+  cwd: string;
+  truncated: boolean;
+  timedOut: boolean;
+}
 
 export interface ContextAttachment {
   id: string;
@@ -26,6 +57,9 @@ export interface ChatMessage {
   latencyMs?: number;
   usage?: TokenUsage;
   attachments?: ContextAttachment[];
+  toolCalls?: ToolCallRequest[];
+  toolCallId?: string;
+  shellRuns?: ShellExecutionRecord[];
   error?: {
     httpStatus?: number;
     code?: string;
@@ -51,20 +85,35 @@ export interface ModelInfo {
   outputPricePerMillion?: number;
 }
 
+export interface ApiMessageParam {
+  role: ChatRole;
+  content: string;
+  toolCalls?: ToolCallRequest[];
+  toolCallId?: string;
+}
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
 export interface CompletionRequest {
   model: string;
-  messages: Array<{ role: ChatRole; content: string }>;
+  messages: ApiMessageParam[];
   temperature: number;
   maxTokens: number;
   systemPrompt?: string;
   stream: boolean;
   signal?: AbortSignal;
+  tools?: ToolDefinition[];
 }
 
 export interface StreamChunk {
   textDelta?: string;
   usage?: TokenUsage;
   finishReason?: string;
+  toolCalls?: ToolCallRequest[];
 }
 
 export interface CompletionResult {
@@ -72,6 +121,8 @@ export interface CompletionResult {
   model: string;
   latencyMs: number;
   usage?: TokenUsage;
+  toolCalls?: ToolCallRequest[];
+  finishReason?: string;
 }
 
 export interface ExtensionSettings {
@@ -88,6 +139,9 @@ export interface ExtensionSettings {
   inlineCompletionsMaxTokens: number;
   maxHistoryConversations: number;
   maxContextFileBytes: number;
+  shellApprovalMode: ShellApprovalMode;
+  shellTimeoutMs: number;
+  shellMaxOutputBytes: number;
 }
 
 export interface ParsPackApiError {

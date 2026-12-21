@@ -972,6 +972,103 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+/* Shell command execution cards */
+.shell-card {
+  border: 1px solid var(--pc-border-strong);
+  border-radius: var(--pc-r-lg);
+  background: var(--pc-surface);
+  overflow: hidden;
+}
+
+.shell-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--pc-border);
+  background: var(--pc-raised);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shell-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--pc-text-secondary);
+  font-weight: 500;
+}
+
+.shell-badge {
+  font-family: var(--pc-mono);
+  font-size: 11px;
+  color: var(--pc-text-muted);
+}
+
+.shell-badge.completed {
+  color: var(--pc-ok);
+}
+
+.shell-badge.failed,
+.shell-badge.denied {
+  color: var(--pc-error);
+}
+
+.shell-badge.pending,
+.shell-badge.running {
+  color: var(--pc-warn);
+}
+
+.shell-cmd {
+  margin: 0;
+  padding: 8px 12px;
+  font-family: var(--pc-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--pc-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.shell-cwd {
+  padding: 0 12px 8px;
+  font-family: var(--pc-mono);
+  font-size: 10px;
+  color: var(--pc-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--pc-border);
+  background: var(--pc-raised);
+}
+
+.shell-output {
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid var(--pc-border);
+  font-family: var(--pc-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--pc-text-secondary);
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.shell-output.stderr {
+  color: var(--pc-error);
+}
+
 .meta-divider {
   color: var(--pc-text-muted);
   margin: 0 4px;

@@ -64,6 +64,9 @@ export class HistoryService implements IHistoryStore {
     ];
 
     for (const msg of conversation.messages) {
+      if (msg.role === 'tool') {
+        continue;
+      }
       const heading = msg.role === 'user' ? 'User' : msg.role === 'assistant' ? 'Assistant' : 'System';
       const meta: string[] = [];
       if (msg.model) {
@@ -83,7 +86,22 @@ export class HistoryService implements IHistoryStore {
         lines.push('');
       }
 
-      lines.push(msg.content);
+      if (msg.content) {
+        lines.push(msg.content);
+      }
+      if (msg.shellRuns && msg.shellRuns.length > 0) {
+        for (const run of msg.shellRuns) {
+          lines.push('');
+          lines.push(`\`\`\`sh\n$ ${run.command}\n\`\`\``);
+          lines.push(`Status: \`${run.status}\`${run.exitCode !== undefined && run.exitCode !== null ? ` (exit ${run.exitCode})` : ''}`);
+          if (run.stdout?.trim()) {
+            lines.push(`\`\`\`text\n${run.stdout.trim()}\n\`\`\``);
+          }
+          if (run.stderr?.trim()) {
+            lines.push(`\`\`\`text\n${run.stderr.trim()}\n\`\`\``);
+          }
+        }
+      }
       if (msg.error) {
         lines.push('');
         lines.push(`> Error (${msg.error.code ?? 'error'}): ${msg.error.message}`);

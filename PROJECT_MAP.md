@@ -40,10 +40,11 @@ parspack-code/
 │   │   ├── modelService.ts             # Dynamic model discovery, globalState caching, connection test, quick pick
 │   │   ├── historyService.ts           # Conversation persistence in globalState + Markdown export
 │   │   ├── contextService.ts           # Selection, file, diagnostics, workspace file picker, safe git diff capture
+│   │   ├── shellExecutor.ts            # Secret-sanitized workspace shell command runner + run_shell_command tool definition
 │   │   ├── usageTracker.ts             # Session token/request aggregator with change event
 │   │   ├── codeApplyService.ts         # Cursor insert/replace + native VS Code diff preview provider
 │   │   ├── agentConfigService.ts       # Generates Claude Code and Codex configuration snippets
-│   │   └── chatController.ts           # Streaming turn orchestration, AbortController stop, error capture
+│   │   └── chatController.ts           # Streaming turn orchestration, tool-calling approval loop, /sh shortcut
 │   ├── providers/
 │   │   ├── chatViewProvider.ts         # WebviewViewProvider with strict nonce CSP and typed message routing
 │   │   ├── codeActionProvider.ts       # Lightbulb quick-fix provider for warnings and errors
@@ -103,7 +104,7 @@ User Input (Webview composer / Editor command / CodeAction)
 | Root shell | `#app.app-shell` | Full-viewport flex container adapting to VS Code light/dark theme |
 | Top bar | `.topbar`, `.status-dot` | Live key-status dot, brand title, New chat / Refresh / Export icon actions |
 | Tab strip | `.tab-strip`, `[data-tab="chat\|history\|settings"]` | View switcher |
-| Chat view | `#chat-scroll`, `.messages`, `[data-msg-id]` | Streaming messages, safe code blocks with `data-copy-key` / `data-insert-key`, structured error cards |
-| Composer | `.composer-card`, `#prompt-input`, `#model-picker` | Context attachment chips, prompt input (`Ctrl+Enter`), live model selector, Send/Stop (`Esc`) |
+| Chat view | `#chat-scroll`, `.messages`, `[data-msg-id]`, `.shell-card` | Streaming messages, inline shell Approve/Deny cards, safe code blocks, structured error cards |
+| Composer | `.composer-card`, `#prompt-input`, `#model-picker` | Context attachment chips, `Enter` send / `Ctrl+Shift+Enter` newline, `/sh` shortcut, live model selector, Send/Stop (`Esc`) |
 | History view | `.history-list`, `[data-load-chat]`, `[data-delete-chat]` | Saved conversation list with restore, delete, and clear all |
-| Settings view | `#api-key-input`, `#cfg-protocol`, `#cfg-base-url`, `#cfg-anthropic-url`, `#cfg-model`, `#cfg-temp`, `#cfg-max-tokens`, `#cfg-system`, `#cfg-inline` | SecretStorage key management, connection test card, session metrics, endpoint & model config |
+| Settings view | `#api-key-input`, `#cfg-protocol`, `#cfg-base-url`, `#cfg-anthropic-url`, `#cfg-model`, `#cfg-temp`, `#cfg-max-tokens`, `#cfg-system`, `#cfg-shell-mode`, `#cfg-shell-timeout`, `#cfg-inline` | SecretStorage key management, connection test card, shell access controls, auto-returns to Chat after save |

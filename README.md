@@ -14,8 +14,11 @@ VS Code AI coding assistant built for [ParsPack AI Studio](https://docs.parspack
 - **Secure credential storage**: API keys are stored exclusively in VS Code `SecretStorage` (never written to plaintext `settings.json`). Supports optional `PARSPACK_API_KEY` or `ABRHA_API_KEY` environment variable fallback.
 - **Dynamic model discovery**: Fetches live models from `GET /v1/models` with local caching, quick-pick model switching from the status bar (including ParsPack per-million-token input/output pricing when returned by the API), and a custom model ID option.
 - **ParsPack AI Studio error mapping**: Translates documented HTTP and `code` errors (`insufficient_balance`, `model_not_allowed`, `disallowed_ip`, `provider_context_length_exceeded`, `rate_limit_exceeded`, upstream `424` errors, etc.) into actionable recovery hints.
+- **Shell command access (`run_shell_command` & `/sh`)**: Let models run workspace shell commands via native tool calling (OpenAI & Anthropic protocols) with inline Approve/Deny cards (`ask` default, `auto`, or `disabled` in Settings), timeout/abort termination, output truncation, and secret-stripped child environments. Or run commands directly with `/sh <command>`.
 - **Streaming coding chat sidebar**:
   - Multi-turn conversation with live SSE streaming and `Stop` (`Esc`) cancellation.
+  - Press `Enter` to send (clears prompt immediately) and `Ctrl+Shift+Enter` (or `Shift+Enter`) for a new line.
+  - Saving settings automatically returns to the Chat view and focuses the prompt box.
   - Attach editor selection, active file, workspace file picker, or Git diff (`execFile`, no shell injection).
   - Safe Markdown rendering with HTML escaping, code block `Copy` and `Apply` (insert/replace at cursor) actions.
   - Per-response token usage and latency readout (`tabular-nums`).
@@ -44,11 +47,11 @@ VS Code AI coding assistant built for [ParsPack AI Studio](https://docs.parspack
 
 ### From Release `.vsix`
 
-1. Download `parspack-code-1.0.1.vsix` from the latest [GitHub Release](https://github.com/hamedhdd/parspack-code/releases/latest).
-2. Verify checksum if desired (`parspack-code-1.0.1.vsix.sha256`).
+1. Download `parspack-code-1.1.0.vsix` from the latest [GitHub Release](https://github.com/hamedhdd/parspack-code/releases/latest).
+2. Verify checksum if desired (`parspack-code-1.1.0.vsix.sha256`).
 3. Install in VS Code:
    ```bash
-   code --install-extension parspack-code-1.0.1.vsix
+   code --install-extension parspack-code-1.1.0.vsix
    ```
 
 ### From Source
@@ -65,7 +68,7 @@ npm run package
 1. Open the **ParsPack Code** icon in the VS Code Activity Bar (or press `Ctrl+Alt+P` / `Cmd+Alt+P`).
 2. Run **ParsPack Code: Set API Key** (or paste it in the **Settings** tab).
 3. Click **Test connection** to verify latency and fetch available models from `https://ai.parspack.com/v1/models`.
-4. Select a model from the composer dropdown or status bar and send a prompt (`Ctrl+Enter`).
+4. Select a model from the composer dropdown or status bar and send a prompt (`Enter` to send, `Ctrl+Shift+Enter` for a new line).
 
 ## Commands
 
@@ -108,6 +111,9 @@ npm run package
 | `parspackCode.inlineCompletions.maxTokens` | `128` | Inline completion max tokens (`16`–`512`). |
 | `parspackCode.maxHistoryConversations` | `30` | Maximum stored conversations in `globalState`. |
 | `parspackCode.maxContextFileBytes` | `120000` | Maximum file bytes attached as context. |
+| `parspackCode.shell.mode` | `ask` | Shell tool approval mode (`ask`, `auto`, or `disabled`). |
+| `parspackCode.shell.timeoutMs` | `30000` | Shell command timeout in milliseconds (`1000`–`300000`). |
+| `parspackCode.shell.maxOutputBytes` | `32000` | Maximum stdout/stderr bytes captured per command. |
 
 ## Architecture
 

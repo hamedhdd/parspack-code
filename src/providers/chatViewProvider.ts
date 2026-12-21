@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { PARSPACK_API_KEYS_URL, PARSPACK_DOCS_URL, VIEW_ID } from '../core/constants.js';
 import { IHistoryStore, ISecretKeyStore, ISettingsService } from '../core/interfaces.js';
-import { ApiProtocol, ContextAttachment } from '../core/types.js';
+import { ApiProtocol, ContextAttachment, ShellApprovalMode } from '../core/types.js';
 import { ChatController } from '../services/chatController.js';
 import { CodeApplyService } from '../services/codeApplyService.js';
 import { ContextService } from '../services/contextService.js';
@@ -33,10 +33,13 @@ interface WebviewInboundMessage {
     | 'testConnection'
     | 'exportChat'
     | 'openDocs'
-    | 'openApiKeysDocs';
+    | 'openApiKeysDocs'
+    | 'shellApprove'
+    | 'shellDeny';
   prompt?: string;
   attachments?: ContextAttachment[];
   conversationId?: string;
+  shellRunId?: string;
   code?: string;
   model?: string;
   protocol?: ApiProtocol;
@@ -46,6 +49,8 @@ interface WebviewInboundMessage {
   maxTokens?: number;
   systemPrompt?: string;
   inlineCompletionsEnabled?: boolean;
+  shellApprovalMode?: ShellApprovalMode;
+  shellTimeoutMs?: number;
   apiKey?: string;
 }
 
@@ -200,6 +205,18 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         this.chatController.stopGeneration();
         break;
 
+      case 'shellApprove':
+        if (msg.shellRunId) {
+          this.chatController.resolveShellApproval(msg.shellRunId, true);
+        }
+        break;
+
+      case 'shellDeny':
+        if (msg.shellRunId) {
+          this.chatController.resolveShellApproval(msg.shellRunId, false);
+        }
+        break;
+
       case 'newChat':
         this.chatController.newConversation();
         await this.postState();
@@ -338,12 +355,26 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
               msg.inlineCompletionsEnabled
             );
           }
+          if (
+            msg.shellApprovalMode === 'ask' ||
+            msg.shellApprovalMode === 'auto' ||
+            msg.shellApprovalMode === 'disabled'
+          ) {
+            await this.settingsService.updateSetting('shellApprovalMode', msg.shellApprovalMode);
+          }
+          if (typeof msg.shellTimeoutMs === 'number' && !Number.isNaN(msg.shellTimeoutMs)) {
+            await this.settingsService.updateSetting(
+              'shellTimeoutMs',
+              Math.round(msg.shellTimeoutMs)
+            );
+          }
+          await this.postState();
+          void this.view?.webview.postMessage({ type: 'settingsSaved' });
           void this.view?.webview.postMessage({
             type: 'notice',
             level: 'info',
             text: 'Settings saved.',
           });
-          await this.postState();
         } catch (err) {
           void this.view?.webview.postMessage({
             type: 'notice',

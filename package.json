@@ -2,7 +2,7 @@
   "name": "parspack-code",
   "displayName": "ParsPack Code",
   "description": "AI coding assistant for VS Code powered by ParsPack AI Studio (OpenAI & Anthropic compatible APIs, streaming chat, diff-preview edits, diagnostics fixes, and dynamic model switching).",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "publisher": "hamedhdd",
   "license": "MIT",
   "repository": {
@@ -332,6 +332,35 @@
           "minimum": 4000,
           "maximum": 1000000,
           "description": "Maximum file size in bytes included when attaching a file as context."
+        },
+        "parspackCode.shell.mode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "auto",
+            "disabled"
+          ],
+          "enumDescriptions": [
+            "Prompt for Approve/Deny confirmation before executing each shell command",
+            "Automatically execute shell commands requested by the model without prompting",
+            "Disable shell command tool access completely"
+          ],
+          "default": "ask",
+          "description": "Approval mode for shell commands requested by ParsPack Code."
+        },
+        "parspackCode.shell.timeoutMs": {
+          "type": "number",
+          "default": 30000,
+          "minimum": 1000,
+          "maximum": 300000,
+          "description": "Maximum execution time in milliseconds for a shell command."
+        },
+        "parspackCode.shell.maxOutputBytes": {
+          "type": "number",
+          "default": 32000,
+          "minimum": 1024,
+          "maximum": 200000,
+          "description": "Maximum combined stdout/stderr bytes captured per shell command."
         }
       }
     }

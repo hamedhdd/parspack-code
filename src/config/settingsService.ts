@@ -42,6 +42,13 @@ export class SettingsService implements ISettingsService {
       maxContextFileBytes: Math.round(
         clampNumber(cfg.get<number>('maxContextFileBytes', 120000), 4000, 1000000, 120000)
       ),
+      shellApprovalMode: parseShellMode(cfg.get<string>('shell.mode', 'ask')),
+      shellTimeoutMs: Math.round(
+        clampNumber(cfg.get<number>('shell.timeoutMs', 30000), 1000, 300000, 30000)
+      ),
+      shellMaxOutputBytes: Math.round(
+        clampNumber(cfg.get<number>('shell.maxOutputBytes', 32000), 1024, 200000, 32000)
+      ),
     };
   }
 
@@ -69,6 +76,9 @@ export class SettingsService implements ISettingsService {
       inlineCompletionsMaxTokens: 'inlineCompletions.maxTokens',
       maxHistoryConversations: 'maxHistoryConversations',
       maxContextFileBytes: 'maxContextFileBytes',
+      shellApprovalMode: 'shell.mode',
+      shellTimeoutMs: 'shell.timeoutMs',
+      shellMaxOutputBytes: 'shell.maxOutputBytes',
     };
 
     if (key === 'baseUrl' || key === 'anthropicBaseUrl') {
@@ -86,4 +96,11 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
     return fallback;
   }
   return Math.min(max, Math.max(min, value));
+}
+
+function parseShellMode(raw: unknown): 'ask' | 'auto' | 'disabled' {
+  if (raw === 'auto' || raw === 'disabled') {
+    return raw;
+  }
+  return 'ask';
 }
