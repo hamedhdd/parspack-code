@@ -35,7 +35,8 @@ interface WebviewInboundMessage {
     | 'openDocs'
     | 'openApiKeysDocs'
     | 'shellApprove'
-    | 'shellDeny';
+    | 'shellDeny'
+    | 'retryLast';
   prompt?: string;
   attachments?: ContextAttachment[];
   conversationId?: string;
@@ -51,6 +52,7 @@ interface WebviewInboundMessage {
   inlineCompletionsEnabled?: boolean;
   shellApprovalMode?: ShellApprovalMode;
   shellTimeoutMs?: number;
+  shellMaxRounds?: number;
   apiKey?: string;
 }
 
@@ -217,6 +219,35 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
         }
         break;
 
+      case 'retryLast':
+        await this.chatController.retryLastMessage({
+          onConversationUpdate: (conversation) => {
+            void this.view?.webview.postMessage({ type: 'conversation', conversation });
+          },
+          onStreamDelta: (conversationId, messageId, delta) => {
+            void this.view?.webview.postMessage({
+              type: 'streamDelta',
+              conversationId,
+              messageId,
+              delta,
+            });
+          },
+          onStreamEnd: (conversation, messageId, streaming) => {
+            void this.view?.webview.postMessage({
+              type: 'streamEnd',
+              conversation,
+              messageId,
+              streaming,
+            });
+            void this.postState();
+          },
+          onStatusChange: (busy) => {
+            this.statusBar.setBusy(busy);
+            void this.view?.webview.postMessage({ type: 'busy', busy });
+          },
+        });
+        break;
+
       case 'newChat':
         this.chatController.newConversation();
         await this.postState();
@@ -366,6 +397,12 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
             await this.settingsService.updateSetting(
               'shellTimeoutMs',
               Math.round(msg.shellTimeoutMs)
+            );
+          }
+          if (typeof msg.shellMaxRounds === 'number' && !Number.isNaN(msg.shellMaxRounds)) {
+            await this.settingsService.updateSetting(
+              'shellMaxRounds',
+              Math.round(msg.shellMaxRounds)
             );
           }
           await this.postState();

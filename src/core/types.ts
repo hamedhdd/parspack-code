@@ -142,6 +142,7 @@ export interface ExtensionSettings {
   shellApprovalMode: ShellApprovalMode;
   shellTimeoutMs: number;
   shellMaxOutputBytes: number;
+  shellMaxRounds: number;
 }
 
 export interface ParsPackApiError {

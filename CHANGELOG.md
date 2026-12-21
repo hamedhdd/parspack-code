@@ -5,6 +5,22 @@ All notable changes to **ParsPack Code** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-21
+
+### Fixed
+- **Prevented silent stops after shell errors**:
+  - Added a guaranteed final wrap-up model turn (without tools) whenever the tool loop reaches `parspackCode.shell.maxRounds` with pending tool results.
+  - Added automatic continuation recovery when a model returns an empty response after a shell failure (falls back to a non-streaming summary turn, or synthesizes a concise exit-code/stderr summary if still empty).
+  - Stopped silently dropping unrecognized tool names — unknown tool calls now return a structured `role: 'tool'` error so the model self-corrects and continues.
+  - Added strict tool-pair sanitization in `ChatController.buildApiMessages()` so orphaned `toolCalls` or orphaned `tool` results from aborted/failed turns can never poison subsequent API calls.
+  - Added `reasoning_content` fallback handling in `OpenAICompatibleProvider` for reasoning models that emit empty `delta.content`, and serialized assistant tool-call content as `""` instead of `null`.
+  - Cleaned up trailing empty assistant placeholders on stream completion.
+
+### Improved
+- Hardened `ShellExecutor` with `stdio: ['ignore', 'pipe', 'pipe']` (interactive prompts fail fast instead of hanging), `NO_COLOR=1` / `TERM=dumb` (clean output without ANSI noise), and a guaranteed post-kill settlement guard.
+- Added configurable `parspackCode.shell.maxRounds` (default `10`, configurable in Settings).
+- Added a **Copy** button on inline Shell execution cards and a one-click **Retry** button on API error cards.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added

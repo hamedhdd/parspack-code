@@ -210,17 +210,24 @@ describe('LLM Providers against local mock server', () => {
 });
 
 describe('ShellExecutor', () => {
-  it('runs a command, strips API keys from env, and enforces output truncation', async () => {
+  it('runs a command, strips API keys from env, sets NO_COLOR=1, and handles non-zero exit', async () => {
     process.env.PARSPACK_API_KEY = 'secret-should-be-stripped';
     const exec = new ShellExecutor(() => process.cwd());
     try {
       const res = await exec.execute(
-        'node -e "console.log(process.env.PARSPACK_API_KEY || \'STRIPPED\')"',
+        'node -e "console.log((process.env.PARSPACK_API_KEY || \'STRIPPED\') + \':\' + process.env.NO_COLOR)"',
         { timeoutMs: 5000, maxOutputBytes: 4096 }
       );
       assert.equal(res.exitCode, 0);
-      assert.equal(res.stdout.trim(), 'STRIPPED');
+      assert.equal(res.stdout.trim(), 'STRIPPED:1');
       assert.equal(res.timedOut, false);
+
+      const failRes = await exec.execute(
+        'node -e "console.error(\'boom\'); process.exit(2)"',
+        { timeoutMs: 5000, maxOutputBytes: 4096 }
+      );
+      assert.equal(failRes.exitCode, 2);
+      assert.match(failRes.stderr, /boom/);
     } finally {
       delete process.env.PARSPACK_API_KEY;
     }

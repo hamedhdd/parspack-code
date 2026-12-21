@@ -28,6 +28,7 @@ interface OpenAIStreamPayload {
   choices?: Array<{
     delta?: {
       content?: string | null;
+      reasoning_content?: string | null;
       tool_calls?: Array<{
         index?: number;
         id?: string;
@@ -51,6 +52,7 @@ interface OpenAIChatResponse {
   choices?: Array<{
     message?: {
       content?: string | null;
+      reasoning_content?: string | null;
       tool_calls?: Array<{
         id?: string;
         function?: { name?: string; arguments?: string };
@@ -84,7 +86,7 @@ function serializeOpenAIMessages(
     } else if (m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0) {
       out.push({
         role: 'assistant',
-        content: m.content || null,
+        content: m.content || '',
         tool_calls: m.toolCalls.map((tc) => ({
           id: tc.id,
           type: 'function',
@@ -236,6 +238,7 @@ export class OpenAICompatibleProvider implements ILLMProvider {
       }
 
       let fullContent = '';
+      let reasoningFallback = '';
       let usage: TokenUsage | undefined;
       let finishReason: string | undefined;
       const toolCallsByIndex = new Map<number, ToolCallRequest>();
@@ -262,6 +265,10 @@ export class OpenAICompatibleProvider implements ILLMProvider {
         if (typeof delta === 'string' && delta.length > 0) {
           fullContent += delta;
           onChunk({ textDelta: delta });
+        }
+        const reasoningDelta = choice?.delta?.reasoning_content;
+        if (typeof reasoningDelta === 'string' && reasoningDelta.length > 0) {
+          reasoningFallback += reasoningDelta;
         }
 
         const deltaToolCalls = choice?.delta?.tool_calls;
@@ -308,6 +315,9 @@ export class OpenAICompatibleProvider implements ILLMProvider {
 
       if (toolCalls.length > 0) {
         onChunk({ toolCalls });
+      } else if (!fullContent.trim() && reasoningFallback.trim()) {
+        fullContent = reasoningFallback.trim();
+        onChunk({ textDelta: fullContent });
       }
 
       return {
@@ -373,7 +383,9 @@ export class OpenAICompatibleProvider implements ILLMProvider {
 
       const payload = (await response.json()) as OpenAIChatResponse;
       const choice = payload.choices?.[0];
-      const content = choice?.message?.content ?? '';
+      const content =
+        (choice?.message?.content ?? '').trim() ||
+        (choice?.message?.reasoning_content ?? '').trim();
       const toolCalls: ToolCallRequest[] = (choice?.message?.tool_calls ?? [])
         .filter((tc) => Boolean(tc.function?.name))
         .map((tc, idx) => ({

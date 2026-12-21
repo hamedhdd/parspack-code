@@ -49,6 +49,9 @@ export class SettingsService implements ISettingsService {
       shellMaxOutputBytes: Math.round(
         clampNumber(cfg.get<number>('shell.maxOutputBytes', 32000), 1024, 200000, 32000)
       ),
+      shellMaxRounds: Math.round(
+        clampNumber(cfg.get<number>('shell.maxRounds', 10), 1, 20, 10)
+      ),
     };
   }
 
@@ -79,6 +82,7 @@ export class SettingsService implements ISettingsService {
       shellApprovalMode: 'shell.mode',
       shellTimeoutMs: 'shell.timeoutMs',
       shellMaxOutputBytes: 'shell.maxOutputBytes',
+      shellMaxRounds: 'shell.maxRounds',
     };
 
     if (key === 'baseUrl' || key === 'anthropicBaseUrl') {

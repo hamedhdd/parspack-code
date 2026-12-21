@@ -36,6 +36,7 @@
       inlineCompletionsEnabled: false,
       shellApprovalMode: 'ask',
       shellTimeoutMs: 30000,
+      shellMaxRounds: 10,
     },
     keySource: 'none',
     models: [{ id: 'deepseek/deepseek-v4-flash' }],
@@ -239,11 +240,20 @@
       ? '<pre class="shell-output stderr">' + escapeHtml(run.stderr.trim()) + '</pre>'
       : '';
 
+    const shellCopyKey = 'shell:' + (run.id || Math.random());
+    const copyParts = ['$ ' + (run.command || '')];
+    if (run.stdout && run.stdout.trim()) copyParts.push(run.stdout.trim());
+    if (run.stderr && run.stderr.trim()) copyParts.push(run.stderr.trim());
+    codeRegistry.set(shellCopyKey, copyParts.join('\n'));
+
     return (
       '<div class="shell-card">' +
         '<div class="shell-header">' +
           '<span class="shell-header-left">' + ICONS.terminal + '<span>Shell</span></span>' +
-          '<span class="shell-badge ' + escapeHtml(run.status) + '">' + escapeHtml(badgeText) + '</span>' +
+          '<div class="code-actions">' +
+            '<span class="shell-badge ' + escapeHtml(run.status) + '">' + escapeHtml(badgeText) + '</span>' +
+            '<button class="code-btn" type="button" data-copy-key="' + escapeHtml(shellCopyKey) + '">Copy</button>' +
+          '</div>' +
         '</div>' +
         '<pre class="shell-cmd">$ ' + escapeHtml(run.command || '') + '</pre>' +
         (run.cwd ? '<div class="shell-cwd">' + escapeHtml(run.cwd) + '</div>' : '') +
@@ -330,6 +340,7 @@
                   '<div class="error-title">' + ICONS.alert + '<span>' + escapeHtml((msg.error.httpStatus ? 'HTTP ' + msg.error.httpStatus + ' · ' : '') + (msg.error.code || 'error')) + '</span></div>' +
                   '<div class="error-msg">' + escapeHtml(msg.error.message) + '</div>' +
                   (msg.error.recovery ? '<div class="error-recovery">' + escapeHtml(msg.error.recovery) + '</div>' : '') +
+                  '<div class="btn-row" style="margin-top:4px"><button class="btn btn-secondary" type="button" data-action="retryLast">Retry</button></div>' +
                 '</div>'
               : '';
 
@@ -539,6 +550,10 @@
                 '<input id="cfg-shell-timeout" class="field-input" type="number" step="1000" min="1000" max="300000" value="' + escapeHtml(String(s.shellTimeoutMs || 30000)) + '" />' +
               '</div>' +
             '</div>' +
+            '<div class="field">' +
+              '<label class="field-label" for="cfg-shell-rounds">Max shell rounds per turn</label>' +
+              '<input id="cfg-shell-rounds" class="field-input" type="number" step="1" min="1" max="20" value="' + escapeHtml(String(s.shellMaxRounds || 10)) + '" />' +
+            '</div>' +
             '<label class="field-check">' +
               '<input id="cfg-inline" type="checkbox"' + (s.inlineCompletionsEnabled ? ' checked' : '') + ' />' +
               '<span>Enable opt-in inline ghost-text completions</span>' +
@@ -698,6 +713,9 @@
       case 'stop':
         vscode.postMessage({ type: 'stop' });
         break;
+      case 'retryLast':
+        vscode.postMessage({ type: 'retryLast' });
+        break;
       case 'newChat':
         state.tab = 'chat';
         state.attachments = [];
@@ -753,6 +771,7 @@
         const sys = document.getElementById('cfg-system');
         const shellMode = document.getElementById('cfg-shell-mode');
         const shellTimeout = document.getElementById('cfg-shell-timeout');
+        const shellRounds = document.getElementById('cfg-shell-rounds');
         const inline = document.getElementById('cfg-inline');
         vscode.postMessage({
           type: 'saveSettings',
@@ -765,6 +784,7 @@
           systemPrompt: sys ? sys.value : '',
           shellApprovalMode: shellMode ? shellMode.value : 'ask',
           shellTimeoutMs: shellTimeout ? Number(shellTimeout.value) : 30000,
+          shellMaxRounds: shellRounds ? Number(shellRounds.value) : 10,
           inlineCompletionsEnabled: inline ? Boolean(inline.checked) : false,
         });
         break;

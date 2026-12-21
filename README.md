@@ -47,11 +47,11 @@ VS Code AI coding assistant built for [ParsPack AI Studio](https://docs.parspack
 
 ### From Release `.vsix`
 
-1. Download `parspack-code-1.1.0.vsix` from the latest [GitHub Release](https://github.com/hamedhdd/parspack-code/releases/latest).
-2. Verify checksum if desired (`parspack-code-1.1.0.vsix.sha256`).
+1. Download `parspack-code-1.1.1.vsix` from the latest [GitHub Release](https://github.com/hamedhdd/parspack-code/releases/latest).
+2. Verify checksum if desired (`parspack-code-1.1.1.vsix.sha256`).
 3. Install in VS Code:
    ```bash
-   code --install-extension parspack-code-1.1.0.vsix
+   code --install-extension parspack-code-1.1.1.vsix
    ```
 
 ### From Source
@@ -114,6 +114,7 @@ npm run package
 | `parspackCode.shell.mode` | `ask` | Shell tool approval mode (`ask`, `auto`, or `disabled`). |
 | `parspackCode.shell.timeoutMs` | `30000` | Shell command timeout in milliseconds (`1000`–`300000`). |
 | `parspackCode.shell.maxOutputBytes` | `32000` | Maximum stdout/stderr bytes captured per command. |
+| `parspackCode.shell.maxRounds` | `10` | Maximum consecutive shell tool rounds per turn before a final summary response. |
 
 ## Architecture
 

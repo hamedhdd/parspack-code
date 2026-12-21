@@ -29,7 +29,11 @@ export const SHELL_TOOL_DEFINITION = {
 };
 
 function sanitizeChildEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NO_COLOR: '1',
+    TERM: 'dumb',
+  };
   for (const secretName of ENV_API_KEY_NAMES) {
     delete env[secretName];
   }
@@ -76,6 +80,7 @@ export class ShellExecutor implements IShellExecutor {
         cwd,
         shell: true,
         env: sanitizeChildEnv(),
+        stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       });
 
@@ -86,6 +91,7 @@ export class ShellExecutor implements IShellExecutor {
       let truncated = false;
       let timedOut = false;
       let settled = false;
+      let forceFinishTimer: ReturnType<typeof setTimeout> | undefined;
 
       const appendChunk = (target: Buffer[], chunk: Buffer, isStdout: boolean) => {
         const current = isStdout ? stdoutBytes : stderrBytes;
@@ -109,12 +115,19 @@ export class ShellExecutor implements IShellExecutor {
       const killChild = () => {
         try {
           if (process.platform === 'win32' && child.pid) {
-            spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
+            spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], {
+              stdio: 'ignore',
+              windowsHide: true,
+            });
           } else {
             child.kill('SIGTERM');
           }
         } catch {
           // Process may have already exited.
+        }
+        // Guarantee settlement even if a grandchild holds stdio open after kill.
+        if (!forceFinishTimer) {
+          forceFinishTimer = setTimeout(() => finish(timedOut ? 124 : 1), 1500);
         }
       };
 
@@ -140,6 +153,9 @@ export class ShellExecutor implements IShellExecutor {
         }
         settled = true;
         clearTimeout(timer);
+        if (forceFinishTimer) {
+          clearTimeout(forceFinishTimer);
+        }
         if (options.signal) {
           options.signal.removeEventListener('abort', onAbort);
         }
