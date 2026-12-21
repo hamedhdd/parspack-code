@@ -12,7 +12,7 @@ VS Code AI coding assistant built for [ParsPack AI Studio](https://docs.parspack
   - OpenAI Chat Completions compatible (`https://ai.parspack.com/v1`)
   - Anthropic Messages compatible (`https://ai.parspack.com/anthropic`)
 - **Secure credential storage**: API keys are stored exclusively in VS Code `SecretStorage` (never written to plaintext `settings.json`). Supports optional `PARSPACK_API_KEY` or `ABRHA_API_KEY` environment variable fallback.
-- **Dynamic model discovery**: Fetches live models from `GET /v1/models` with local caching, quick-pick model switching from the status bar, and a custom model ID option.
+- **Dynamic model discovery**: Fetches live models from `GET /v1/models` with local caching, quick-pick model switching from the status bar (including ParsPack per-million-token input/output pricing when returned by the API), and a custom model ID option.
 - **ParsPack AI Studio error mapping**: Translates documented HTTP and `code` errors (`insufficient_balance`, `model_not_allowed`, `disallowed_ip`, `provider_context_length_exceeded`, `rate_limit_exceeded`, upstream `424` errors, etc.) into actionable recovery hints.
 - **Streaming coding chat sidebar**:
   - Multi-turn conversation with live SSE streaming and `Stop` (`Esc`) cancellation.
@@ -44,11 +44,11 @@ VS Code AI coding assistant built for [ParsPack AI Studio](https://docs.parspack
 
 ### From Release `.vsix`
 
-1. Download `parspack-code-1.0.0.vsix` from the latest [GitHub Release](https://github.com/hamedhdd/parspack-code/releases/latest).
-2. Verify checksum if desired (`parspack-code-1.0.0.vsix.sha256`).
+1. Download `parspack-code-1.0.1.vsix` from the latest [GitHub Release](https://github.com/hamedhdd/parspack-code/releases/latest).
+2. Verify checksum if desired (`parspack-code-1.0.1.vsix.sha256`).
 3. Install in VS Code:
    ```bash
-   code --install-extension parspack-code-1.0.0.vsix
+   code --install-extension parspack-code-1.0.1.vsix
    ```
 
 ### From Source

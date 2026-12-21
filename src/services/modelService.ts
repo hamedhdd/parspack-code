@@ -139,12 +139,23 @@ export class ModelService {
     }
 
     const items: Array<vscode.QuickPickItem & { modelId?: string; action?: 'refresh' | 'custom' }> =
-      this.models.map((m) => ({
-        label: m.id,
-        description: m.id === settings.model ? 'Active' : m.ownedBy ?? '',
-        detail: m.contextWindow ? `Context: ${m.contextWindow.toLocaleString()} tokens` : undefined,
-        modelId: m.id,
-      }));
+      this.models.map((m) => {
+        const detailParts: string[] = [];
+        if (m.contextWindow) {
+          detailParts.push(`Context: ${m.contextWindow.toLocaleString()} tok`);
+        }
+        if (m.inputPricePerMillion !== undefined && m.outputPricePerMillion !== undefined) {
+          detailParts.push(
+            `In: ${m.inputPricePerMillion.toLocaleString()} / Out: ${m.outputPricePerMillion.toLocaleString()} per 1M tok`
+          );
+        }
+        return {
+          label: m.id,
+          description: m.id === settings.model ? 'Active' : m.ownedBy ?? '',
+          detail: detailParts.length > 0 ? detailParts.join(' · ') : undefined,
+          modelId: m.id,
+        };
+      });
 
     items.push({ label: '', kind: vscode.QuickPickItemKind.Separator });
     items.push({

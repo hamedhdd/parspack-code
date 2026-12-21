@@ -74,7 +74,12 @@ describe('LLM Providers against local mock server', () => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
           data: [
-            { id: 'qwen/qwen3-coder', owned_by: 'qwen' },
+            {
+              id: 'qwen/qwen3-coder',
+              owned_by: 'qwen',
+              input_token_price_per_million: 120000,
+              output_token_price_per_million: 360000,
+            },
             { id: 'deepseek/deepseek-v4-flash', owned_by: 'deepseek' },
           ],
         }));
@@ -119,6 +124,8 @@ describe('LLM Providers against local mock server', () => {
 
       const models = await openAI.listModels('test-key', baseUrl, 5000);
       assert.deepEqual(models.map((m) => m.id), ['deepseek/deepseek-v4-flash', 'qwen/qwen3-coder']);
+      assert.equal(models[1].inputPricePerMillion, 120000);
+      assert.equal(models[1].outputPricePerMillion, 360000);
 
       const deltas = [];
       const res = await openAI.streamChat(

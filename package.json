@@ -2,7 +2,7 @@
   "name": "parspack-code",
   "displayName": "ParsPack Code",
   "description": "AI coding assistant for VS Code powered by ParsPack AI Studio (OpenAI & Anthropic compatible APIs, streaming chat, diff-preview edits, diagnostics fixes, and dynamic model switching).",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "hamedhdd",
   "license": "MIT",
   "repository": {

@@ -47,6 +47,8 @@ export interface ModelInfo {
   ownedBy?: string;
   contextWindow?: number;
   created?: number;
+  inputPricePerMillion?: number;
+  outputPricePerMillion?: number;
 }
 
 export interface CompletionRequest {

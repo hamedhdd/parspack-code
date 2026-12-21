@@ -15,6 +15,9 @@ interface OpenAIModelsResponse {
     id?: string;
     owned_by?: string;
     context_length?: number;
+    long_context_token_limit?: number | null;
+    input_token_price_per_million?: number | null;
+    output_token_price_per_million?: number | null;
     created?: number;
   }>;
 }
@@ -100,14 +103,22 @@ export class OpenAICompatibleProvider implements ILLMProvider {
 
       const payload = (await response.json()) as OpenAIModelsResponse;
       const models = (payload.data ?? [])
-        .filter((item): item is { id: string; owned_by?: string; context_length?: number; created?: number } =>
+        .filter((item): item is NonNullable<OpenAIModelsResponse['data']>[number] & { id: string } =>
           typeof item?.id === 'string' && item.id.trim().length > 0
         )
         .map((item) => ({
           id: item.id,
           ownedBy: item.owned_by,
-          contextWindow: item.context_length,
+          contextWindow: item.context_length ?? item.long_context_token_limit ?? undefined,
           created: item.created,
+          inputPricePerMillion:
+            typeof item.input_token_price_per_million === 'number'
+              ? item.input_token_price_per_million
+              : undefined,
+          outputPricePerMillion:
+            typeof item.output_token_price_per_million === 'number'
+              ? item.output_token_price_per_million
+              : undefined,
         }))
         .sort((a, b) => a.id.localeCompare(b.id));
 

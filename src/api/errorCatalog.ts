@@ -202,6 +202,14 @@ export function formatErrorAsParsPackError(err: unknown): ParsPackApiError {
   if (err instanceof ParsPackHttpError) {
     return err.apiError;
   }
+  if (
+    typeof err === 'object' &&
+    err !== null &&
+    'apiError' in err &&
+    isParsPackApiError((err as { apiError: unknown }).apiError)
+  ) {
+    return (err as { apiError: ParsPackApiError }).apiError;
+  }
   if (err instanceof Error) {
     if (err.name === 'AbortError') {
       return {
@@ -227,6 +235,20 @@ export function formatErrorAsParsPackError(err: unknown): ParsPackApiError {
     recovery: 'Check the ParsPack Code output channel for details and retry.',
     retryable: true,
   };
+}
+
+function isParsPackApiError(value: unknown): value is ParsPackApiError {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.httpStatus === 'number' &&
+    typeof v.code === 'string' &&
+    typeof v.message === 'string' &&
+    typeof v.recovery === 'string' &&
+    typeof v.retryable === 'boolean'
+  );
 }
 
 function inferCodeFromStatus(status: number): string {

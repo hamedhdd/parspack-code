@@ -5,6 +5,17 @@ All notable changes to **ParsPack Code** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-21
+
+### Added
+- Parsed live ParsPack AI Studio pricing metadata (`input_token_price_per_million`, `output_token_price_per_million`) and `long_context_token_limit` from `GET /v1/models` and displayed them in the VS Code model picker.
+
+### Fixed
+- Added structural (`apiError`) fallback matching in `formatErrorAsParsPackError()` so ParsPack HTTP errors (such as `404 model_not_found`) are mapped to exact status codes and recovery hints even across separate module bundle boundaries.
+
+### Verified
+- Executed live integration tests against `https://ai.parspack.com/v1` (268 models listed, OpenAI streaming/non-streaming chat, `model_not_found` error mapping) and `https://ai.parspack.com/anthropic` (Anthropic Messages streaming chat) without storing any API key on disk.
+
 ## [1.0.0] - 2026-12-21
 
 ### Added
